@@ -500,6 +500,45 @@ var migrations = []string{
 		updated_by TEXT NOT NULL DEFAULT '',
 		UNIQUE (project, name)
 	);`,
+	// Alert rules: a query on a project's metrics or logs, a line it
+	// mustn't cross for so long, and the state the last check found.
+	`CREATE TABLE alert_rules (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		project     TEXT NOT NULL,
+		name        TEXT NOT NULL,
+		source      TEXT NOT NULL,
+		query       TEXT NOT NULL,
+		built       TEXT NOT NULL DEFAULT '',
+		what        TEXT NOT NULL DEFAULT '',
+		unit        TEXT NOT NULL DEFAULT '',
+		op          TEXT NOT NULL,
+		threshold   REAL NOT NULL,
+		for_s       INTEGER NOT NULL,
+		env         TEXT NOT NULL DEFAULT 'production',
+		channels    TEXT NOT NULL DEFAULT '',
+		paused_at   INTEGER NOT NULL DEFAULT 0,
+		state       TEXT NOT NULL DEFAULT '',
+		state_since INTEGER NOT NULL DEFAULT 0,
+		over_since  INTEGER NOT NULL DEFAULT 0,
+		value       REAL,
+		checked_at  INTEGER NOT NULL DEFAULT 0,
+		error       TEXT NOT NULL DEFAULT '',
+		created_at  INTEGER NOT NULL,
+		created_by  TEXT NOT NULL DEFAULT '',
+		updated_at  INTEGER NOT NULL,
+		UNIQUE (project, name)
+	);
+	CREATE TABLE alert_rule_incidents (
+		id       INTEGER PRIMARY KEY AUTOINCREMENT,
+		rule     INTEGER NOT NULL REFERENCES alert_rules(id) ON DELETE CASCADE,
+		over_at  INTEGER NOT NULL,
+		fired_at INTEGER NOT NULL,
+		ended_at INTEGER NOT NULL DEFAULT 0,
+		peak     REAL NOT NULL,
+		value    REAL,
+		sent_to  TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX alert_rule_incidents_by_rule ON alert_rule_incidents(rule, fired_at);`,
 }
 
 // Open opens (and if needed creates) the database at path.

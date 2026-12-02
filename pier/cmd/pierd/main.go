@@ -46,6 +46,7 @@ import (
 	"pier/internal/release"
 	"pier/internal/requests"
 	"pier/internal/router"
+	"pier/internal/rules"
 	"pier/internal/secrets"
 	"pier/internal/storage"
 	"pier/internal/store"
@@ -435,7 +436,8 @@ func serve(args []string) int {
 		Commands: dep.Apps, Sites: dialable(*httpAddr), HTTPS: *https,
 	}
 	a := &api.API{StartedAt: time.Now(), Store: st, Deployer: dep, Token: tok, Log: log, Web: web.Handler(), Requests: reqs, SiteListener: dialable(*httpAddr), Alerts: notifier, Jobs: scheduler,
-		Databases: dbs, Storage: buckets, Releases: releases, Data: abs, UpgradeUnit: *upgradeUnit, Telemetry: tel}
+		Databases: dbs, Storage: buckets, Releases: releases, Data: abs, UpgradeUnit: *upgradeUnit, Telemetry: tel,
+		Rules: &rules.Watcher{Store: st, Telemetry: tel, Alerts: notifier, Log: log}}
 	events := &http.Server{Handler: a.BrowserEvents(), ReadHeaderTimeout: 5 * time.Second}
 	go events.Serve(eventsLn)
 	defer events.Close()
@@ -466,6 +468,8 @@ func serve(args []string) int {
 	go tel.Ensure(ctx)
 	go tel.FollowLogs(ctx)
 	go tel.RunGraph(ctx)
+	// Alert rules are checked every minute while telemetry is on.
+	go a.Rules.Run(ctx)
 	go dbs.Run(ctx)
 	if externalDB {
 		if ln, err := net.Listen("tcp", *pgAddr); err != nil {

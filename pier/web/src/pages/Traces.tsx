@@ -87,21 +87,44 @@ export function Traces({ project, tabs, onOpen }: { project: string; tabs: (righ
   const [range, setRange] = useState(ranges[1])
   const [draft, setDraft] = useState('')
   const [query, setQuery] = useState('')
-  const [to, setTo] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Date.now())
   const [pick, setPick] = useState<Pick | null>(null)
+  // A link can open a stretch of its own, like an alert rule's incident:
+  // ?from=&to= in ms.
+  const [span, setSpan] = useState<{ from: number; to: number } | null>(() => {
+    const p = new URLSearchParams(location.search)
+    const f = Number(p.get('from'))
+    const t = Number(p.get('to'))
+    return f > 0 && t > f ? { from: f, to: Math.min(t, Date.now()) } : null
+  })
   useEffect(() => {
-    const t = window.setInterval(() => setTo(Date.now()), 30_000)
+    const t = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(t)
   }, [])
-  const from = to - range.ms
+  const to = span ? span.to : now
+  const from = span ? span.from : to - range.ms
   const second = (t: number) => t - (t % 1000)
   const q = new URLSearchParams({ from: String(second(from)), to: String(second(to) + 1000) })
   if (query) q.set('q', query)
   const list = useData<TraceList>(`/api/projects/${encodeURIComponent(project)}/traces?${q}`)
+  const pickRange = (r: (typeof ranges)[number]) => {
+    setRange(r)
+    setPick(null)
+    if (span) {
+      setSpan(null)
+      const u = new URL(location.href)
+      u.searchParams.delete('from')
+      u.searchParams.delete('to')
+      history.replaceState(null, '', u.pathname + u.search)
+    }
+  }
+  const spanLabel = span
+    ? `${clock(span.from, span.to - span.from > 20 * 3_600_000 || new Date(span.from).toDateString() !== new Date().toDateString())} to ${clock(span.to, false)}`
+    : ''
   const right = (
-    <Menu label="Time range" align="end" className="btn quiet medium" items={ranges.map((r) => ({ label: r.label, onSelect: () => (setRange(r), setPick(null)) }))}>
+    <Menu label="Time range" align="end" className="btn quiet medium" items={ranges.map((r) => ({ label: r.label, onSelect: () => pickRange(r) }))}>
       <Calendar />
-      {range.label}
+      {span ? spanLabel : range.label}
     </Menu>
   )
   const d = list.data
@@ -160,7 +183,7 @@ export function Traces({ project, tabs, onOpen }: { project: string; tabs: (righ
             project={project}
             from={second(from)}
             to={second(to) + 1000}
-            range={range.label}
+            range={span ? spanLabel : range.label}
             onPick={(q) => {
               setDraft(q)
               setQuery(q)

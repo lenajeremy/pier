@@ -24,6 +24,7 @@ import (
 	"pier/internal/jobs"
 	"pier/internal/release"
 	"pier/internal/requests"
+	"pier/internal/rules"
 	"pier/internal/storage"
 	"pier/internal/store"
 	"pier/internal/telemetry"
@@ -52,6 +53,7 @@ type API struct {
 	Databases      *database.Manager  // each project's Postgres; nil when this server has none
 	Storage        *storage.Manager   // each project's buckets on Cloudflare R2
 	Telemetry      *telemetry.Manager // apps' traces, metrics and logs; nil when this server can't run them
+	Rules          *rules.Watcher     // checks the projects' alert rules
 	Releases       *release.Checker   // which release is the newest; nil never says
 	Data           string             // pierd's data folder, where an update is asked for
 	UpgradeUnit    string             // the update helper's unit file, if it's installed

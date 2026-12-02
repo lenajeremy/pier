@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,7 +37,10 @@ const (
 	// A nightly database backup failed, or the next one worked.
 	BackupFailed    = "backup.failed"
 	BackupRecovered = "backup.recovered"
-	TestAlert       = "test"
+	// An alert rule's value crossed its line for long enough, or came back.
+	RuleFiring    = "rule.firing"
+	RuleRecovered = "rule.recovered"
+	TestAlert     = "test"
 )
 
 // Event is one alert: what happened, in words, and where to look.
@@ -52,9 +56,18 @@ type Event struct {
 	Message    string    `json:"message,omitempty"` // the commit's message
 	Deployment string    `json:"deployment,omitempty"`
 	Job        string    `json:"job,omitempty"`
-	Lines      []string  `json:"lines,omitempty"` // the last lines of the error
-	Link       string    `json:"url,omitempty"`   // a dashboard path; made absolute when sent
+	Rule       string    `json:"rule,omitempty"`        // the alert rule's name
+	Env        string    `json:"environment,omitempty"` // in words: Production, Previews
+	Since      time.Time `json:"since,omitzero"`        // when the alert rule fired
+	Value      *float64  `json:"value,omitempty"`       // the rule's value then
+	Lines      []string  `json:"lines,omitempty"`       // the last lines of the error
+	Link       string    `json:"url,omitempty"`         // a dashboard path; made absolute when sent
 	At         time.Time `json:"at"`
+	// Only names the channels it goes to; empty is every channel set up.
+	Only []string `json:"-"`
+	// Timed means the summary already says how long the problem lasted,
+	// so a recovery doesn't add when the first alert went out.
+	Timed bool `json:"-"`
 }
 
 // Recovered reports whether the event says a problem is fixed.
@@ -252,7 +265,9 @@ func (n *Notifier) handle(ctx context.Context, r request) {
 		if opened.IsZero() {
 			return
 		}
-		e.Summary = strings.TrimSpace(e.Summary + " The first alert about it was sent " + Ago(e.At.Sub(opened)) + ".")
+		if !e.Timed {
+			e.Summary = strings.TrimSpace(e.Summary + " The first alert about it was sent " + Ago(e.At.Sub(opened)) + ".")
+		}
 	} else if e.Key != "" {
 		opened, err := n.Store.OpenIncident(ctx, e.Key, e.Project, e.At, n.Quiet)
 		if err != nil {
@@ -313,6 +328,9 @@ func (n *Notifier) send(ctx context.Context, e Event) {
 	}
 	now := time.Now()
 	for _, c := range chans {
+		if len(e.Only) > 0 && !slices.Contains(e.Only, c.kind) {
+			continue
+		}
 		to := []string{""}
 		if c.kind == Email {
 			people, err := n.Store.AlertRecipients(ctx)
@@ -433,7 +451,7 @@ func (n *Notifier) Test(ctx context.Context, kind string) error {
 		}
 		e := Event{
 			Kind: TestAlert, At: time.Now(), Title: "Test alert from Pier",
-			Summary: "Alerts from " + n.Server + " reach you here. Pier sends one when a deploy fails, when production stops passing its health check, and when a scheduled job fails, and another when each is fixed.",
+			Summary: "Alerts from " + n.Server + " reach you here. Pier sends one when a deploy fails, when production stops passing its health check, when a scheduled job fails and when an alert rule fires, and another when each is fixed.",
 			Link:    "/alerts",
 		}
 		err := n.sendTo(ctx, c, e, "")

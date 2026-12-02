@@ -9,7 +9,10 @@ import (
 // MaxLines is how many of an error's last lines an alert quotes.
 const MaxLines = 12
 
-// facts are the event's details that apply, as label and value.
+// Facts are the event's details that apply, as label and value, in the
+// order every message shows them.
+func Facts(e Event) [][2]string { return facts(e) }
+
 func facts(e Event) [][2]string {
 	var out [][2]string
 	add := func(label, value string) {
@@ -18,6 +21,10 @@ func facts(e Event) [][2]string {
 		}
 	}
 	add("Project", e.Project)
+	add("Environment", e.Env)
+	if !e.Since.IsZero() {
+		add("Since", e.Since.Format("15:04 MST"))
+	}
 	add("Job", e.Job)
 	add("Branch", e.Branch)
 	commit := short(e.Commit)

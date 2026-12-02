@@ -484,3 +484,49 @@
     display: none;
   }
 }
+
+/* Alert rules: the table gives up its sparkline, then where it sends,
+   then how long. */
+@container (max-width: 1060px) {
+  .table.rule-table {
+    --cols: 96px minmax(0, 1fr) 150px 64px 32px;
+  }
+  .table.rule-table :is(.t-head, .t-row) > :nth-child(3) {
+    display: none;
+  }
+  .rule-incidents {
+    --cols: 10px minmax(150px, 1fr) 96px 100px auto;
+  }
+  .rule-incidents .t-row > :nth-child(5) {
+    display: none;
+  }
+}
+@container (max-width: 860px) {
+  .rule-grid,
+  .rule-grid.wide-left {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .table.rule-table {
+    --cols: 96px minmax(0, 1fr) 140px 32px;
+  }
+  .table.rule-table :is(.t-head, .t-row) > :nth-child(5) {
+    display: none;
+  }
+  .rule-incidents {
+    --cols: 10px minmax(0, 1fr) auto;
+  }
+  .rule-incidents .t-row > :is(:nth-child(3), :nth-child(4)) {
+    display: none;
+  }
+  .rule-top {
+    flex-direction: column;
+  }
+}
+@container (max-width: 560px) {
+  .table.rule-table {
+    --cols: 96px minmax(0, 1fr) 32px;
+  }
+  .table.rule-table :is(.t-head, .t-row) > :nth-child(4) {
+    display: none;
+  }
+}

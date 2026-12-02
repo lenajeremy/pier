@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type Deployment } from '../lib/api'
 import { useRole } from '../lib/role'
@@ -615,9 +615,13 @@ function Results({ project, ran, range }: { project: string; ran: { q: string; u
 const clock = (ms: number, withDay: boolean) =>
   new Date(ms).toLocaleString(undefined, withDay ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false } : { hour: '2-digit', minute: '2-digit', hour12: false })
 
+// A band shades a stretch of time: an alert rule waiting to fire, or firing.
+// Lines turn red where one fires.
+export type Band = { from: number; to: number; kind: 'pending' | 'firing'; label?: string }
+
 // Lines is a time series chart: one line per series, deploys marked, and a
 // crosshair that reads every series at a moment.
-export function Lines({ series, names, from, to, unit, deploys, goal, min, bars, height = 220 }: {
+export function Lines({ series, names, from, to, unit, deploys, goal, goalLabel, bands = [], min, bars, height = 220 }: {
   series: Series[]
   names: string[]
   from: number
@@ -625,10 +629,13 @@ export function Lines({ series, names, from, to, unit, deploys, goal, min, bars,
   unit: string
   deploys: { id: string; at: number }[]
   goal?: number // a dashed line at a target
+  goalLabel?: string // names the line, grey, as an alert rule's threshold
+  bands?: Band[]
   min?: number // where the axis starts, instead of the lowest value or 0
   bars?: boolean // stacked bars instead of lines
   height?: number
 }) {
+  const clip = useId()
   const box = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(900)
   const [hover, setHover] = useState<number | null>(null)
@@ -679,8 +686,11 @@ export function Lines({ series, names, from, to, unit, deploys, goal, min, bars,
           .filter((r) => r.v != null)
           .sort((a, b) => (b.v as number) - (a.v as number))
       : []
+  const firing = bands.filter((b) => b.kind === 'firing')
+  const bx = (b: Band) => Math.max(0, x(b.from))
+  const bw = (b: Band) => Math.max(1, Math.min(w, x(b.to)) - bx(b))
   return (
-    <div className="m-lines">
+    <div className={'m-lines' + (bands.some((b) => b.label) ? ' banded' : '')}>
       <div className="tr-y" style={{ height: H }}>
         {[1, 0.75, 0.5, 0.25, 0].map((f) => (
           <span key={f} style={{ top: H - f * H }}>
@@ -690,6 +700,18 @@ export function Lines({ series, names, from, to, unit, deploys, goal, min, bars,
       </div>
       <div className="tr-plot" ref={box} style={{ height: H, cursor: 'default' }} onMouseMove={move} onMouseLeave={() => setHover(null)}>
         <svg width={w} height={H} aria-hidden>
+          {bands
+            .filter((b) => b.to > from && b.from < to)
+            .map((b, i) => (
+              <rect key={i} x={bx(b)} y="0" width={bw(b)} height={H} className={'m-band ' + b.kind} />
+            ))}
+          {firing.length > 0 && (
+            <clipPath id={clip}>
+              {firing.map((b, i) => (
+                <rect key={i} x={bx(b)} y="-4" width={bw(b)} height={H + 8} />
+              ))}
+            </clipPath>
+          )}
           {[0.25, 0.5, 0.75, 1].map((f) => (
             <line key={f} x1="0" x2={w} y1={H - f * H} y2={H - f * H} className="a-grid" />
           ))}
@@ -712,10 +734,44 @@ export function Lines({ series, names, from, to, unit, deploys, goal, min, bars,
                 })
               })
             : shown.map((s, i) => <path key={i} d={path(s)} fill="none" stroke={colors[i % colors.length]} strokeWidth="1.75" strokeLinejoin="round" />)}
-          {goal != null && <line x1="0" x2={w} y1={y(goal)} y2={y(goal)} stroke="var(--d-amber)" strokeDasharray="6 5" strokeWidth="1.25" />}
+          {!bars && firing.length > 0 && (
+            <g clipPath={`url(#${CSS.escape(clip)})`}>
+              {shown.map((s, i) => (
+                <path key={i} d={path(s)} fill="none" stroke="var(--d-red)" strokeWidth="1.75" strokeLinejoin="round" />
+              ))}
+            </g>
+          )}
+          {goal != null && (
+            <line
+              x1="0"
+              x2={w}
+              y1={y(goal)}
+              y2={y(goal)}
+              stroke={goalLabel ? 'var(--d-note)' : 'var(--d-amber)'}
+              strokeDasharray={goalLabel ? '4 4' : '6 5'}
+              strokeWidth="1.25"
+            />
+          )}
           {ht != null && <line x1={x(ht)} x2={x(ht)} y1="0" y2={H} stroke="rgba(255,255,255,0.25)" />}
           {ht != null && readings.map((r) => <circle key={r.i} cx={x(ht)} cy={y(r.v as number)} r="3.5" fill={colors[r.i % colors.length]} stroke="var(--d-panel)" strokeWidth="2" />)}
         </svg>
+        {goal != null && goalLabel && (
+          <span className="m-goal-label" style={{ top: y(goal) }}>
+            {goalLabel}
+          </span>
+        )}
+        {bands
+          .filter((b) => b.label && b.to > from && b.from < to)
+          .map((b, i) => {
+            // A label near an edge sits against it, inside the chart.
+            const mid = bx(b) + bw(b) / 2
+            const at = mid > w - 80 ? { right: 0, transform: 'none' } : mid < 80 ? { left: 0, transform: 'none' } : { left: mid }
+            return (
+              <span key={i} className={'m-band-label ' + b.kind} style={at}>
+                {b.label}
+              </span>
+            )
+          })}
         {deploys
           .filter((d) => d.at >= from && d.at <= to)
           .map((d) => (

@@ -6465,3 +6465,570 @@ button.lg-n:hover {
 .tr-wait .a-dot {
   transform: translateY(-1px);
 }
+
+/* ---- Alerts in Analytics (R1 to R4): alert rules ---------------------- */
+
+/* Rule state badge (R1): a dot while it's across its line. */
+.rule-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(142, 150, 170, 0.16);
+  color: var(--d-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.rule-state i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.rule-state.firing {
+  background: rgba(255, 128, 128, 0.14);
+  color: var(--d-red-text);
+}
+.rule-state.firing i {
+  background: var(--d-red);
+}
+.rule-state.pending {
+  background: rgba(240, 184, 92, 0.14);
+  color: var(--d-amber);
+}
+.rule-state.ok {
+  background: rgba(98, 216, 198, 0.14);
+  color: var(--d-teal);
+}
+.rule-state.paused {
+  padding: 2px 8px;
+  background: none;
+  border: 1px solid var(--d-line-input);
+}
+.rule-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+}
+.rule-heading.spread {
+  align-items: center;
+  justify-content: space-between;
+}
+.rule-code {
+  color: var(--d-text);
+  font-size: 0.96em;
+}
+.table.rule-table {
+  --cols: 96px minmax(0, 1fr) 168px 168px 64px 32px;
+}
+.rule-table .t-head,
+.rule-table .t-row {
+  gap: 20px;
+}
+.rule-table .t-row {
+  height: 68px;
+}
+.rule-table .t-row > :last-child {
+  overflow: visible;
+}
+.rule-what {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rule-what > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-what .t-caption {
+  color: var(--d-muted);
+}
+.rule-paused .rule-what .t-strong {
+  color: var(--d-muted);
+}
+.rule-paused .rule-what .t-caption,
+.rule-paused .rule-code {
+  color: var(--d-note);
+}
+.rule-spark {
+  display: block;
+  width: 168px;
+  height: 32px;
+}
+.rule-sends {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rule-sends > span {
+  display: flex;
+}
+.rule-note {
+  line-height: 19px;
+}
+.rule-note a {
+  color: var(--d-text);
+  font-weight: 500;
+}
+.rule-note a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* No rules yet (R4): one line on what a rule does, then the starters. */
+.rule-empty {
+  gap: 8px;
+  padding: 32px 28px;
+}
+.rule-empty svg {
+  margin-bottom: 4px;
+}
+.rule-starters {
+  display: flex;
+  flex-direction: column;
+}
+.rule-starter {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px 14px 20px;
+  border-bottom: 1px solid var(--d-line-faint);
+}
+.rule-starter:last-child {
+  border-bottom: 0;
+}
+.rule-starter b {
+  font-weight: 500;
+  color: var(--d-text);
+}
+.rule-starter-icon,
+.rule-channel-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--d-line-soft);
+}
+
+/* A rule (R2). */
+.rule-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+}
+.rule-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.rule-title h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+.rule-chart {
+  padding: 0 0 16px;
+}
+.rule-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px 0;
+}
+.rule-now {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.rule-now b {
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 500;
+}
+.rule-chart .m-lines {
+  padding-top: 34px;
+}
+.rule-chart-wait,
+.rule-chart-problem {
+  padding: 48px 20px;
+  text-align: center;
+}
+.rule-chart-note {
+  padding: 4px 20px 0;
+}
+.rule-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 6px 20px 0;
+  font-size: 12.5px;
+  color: var(--d-muted);
+}
+.rule-legend span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.rule-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.rule-legend i.line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--d-blue);
+}
+.rule-legend i.pending {
+  background: rgba(240, 184, 92, 0.32);
+}
+.rule-legend i.firing {
+  background: rgba(255, 128, 128, 0.4);
+}
+/* Bands on a time series: a rule waiting to fire, and firing. */
+.m-band.pending {
+  fill: rgba(240, 184, 92, 0.1);
+}
+.m-band.firing {
+  fill: rgba(255, 128, 128, 0.1);
+}
+.m-band-label {
+  position: absolute;
+  top: -30px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--d-popover);
+  border: 1px solid var(--d-line-overlay);
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--d-text);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.m-band-label.firing {
+  border-color: rgba(255, 128, 128, 0.45);
+  color: var(--d-red-text);
+}
+.m-goal-label {
+  position: absolute;
+  left: 8px;
+  transform: translateY(calc(-100% - 3px));
+  font-size: 11.5px;
+  color: var(--d-muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rule-incidents {
+  --cols: 10px minmax(170px, 1fr) 110px 110px minmax(0, 1.6fr) auto;
+}
+.rule-incidents .t-row {
+  gap: 20px;
+  height: 52px;
+}
+.rule-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--d-teal);
+}
+.rule-dot.open {
+  background: var(--d-red);
+}
+.rule-traces {
+  font-size: 13px;
+  color: var(--d-text);
+  text-decoration: underline;
+  text-decoration-color: rgba(236, 238, 244, 0.35);
+  text-underline-offset: 3px;
+}
+.rule-traces:hover {
+  text-decoration-color: var(--d-text);
+}
+.rule-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.rule-grid.wide-left {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+}
+.rule-about {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+}
+.rule-query {
+  border-radius: 10px;
+  background: var(--d-well);
+  border: 1px solid var(--d-line-faint);
+  padding: 12px 14px;
+}
+.rule-built {
+  margin: 0 16px 16px;
+}
+.rule-query-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.rule-copy {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--d-muted);
+}
+.rule-copy:hover {
+  color: var(--d-text);
+}
+.rule-query-text {
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--d-info);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rule-facts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+.rule-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--d-line-faint);
+  font-size: 13.5px;
+}
+.rule-facts > div:last-child {
+  border-bottom: 0;
+}
+.rule-facts dt {
+  color: var(--d-muted);
+}
+.rule-facts dd {
+  margin: 0;
+  text-align: right;
+}
+/* What the alert says (R2): the message as a chat shows it. */
+.rule-messages {
+  display: flex;
+  flex-direction: column;
+}
+.rule-msg {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid var(--d-line-faint);
+}
+.rule-msg:last-child {
+  border-bottom: 0;
+}
+.rule-msg-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--d-line-soft);
+}
+.rule-msg-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+.rule-msg-from {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.rule-msg-body .t-caption {
+  line-height: 19px;
+}
+.rule-msg-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 20px;
+  margin: 4px 0 2px;
+  padding-left: 12px;
+  border-left: 2px solid var(--d-red);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.rule-msg.fixed .rule-msg-facts {
+  border-left-color: var(--d-teal);
+}
+.rule-msg-facts > div {
+  display: contents;
+}
+.rule-msg-facts dt {
+  color: var(--d-muted);
+}
+.rule-msg-facts dd {
+  margin: 0;
+}
+.rule-msg-button {
+  margin-top: 4px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--d-line-control);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* A new rule (R3). */
+.rule-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rule-start > span {
+  margin-right: 4px;
+}
+.rule-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--d-line-control);
+  font-size: 13px;
+  color: var(--d-muted);
+}
+.rule-chip:hover {
+  color: var(--d-text);
+}
+.rule-chip.on {
+  background: var(--d-text);
+  border-color: var(--d-text);
+  color: var(--d-bg);
+  font-weight: 500;
+}
+.rule-card {
+  overflow: visible;
+}
+.rule-qname {
+  width: 240px;
+  flex: 0 1 auto;
+}
+.rule-condition {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px;
+}
+.rule-condition > p {
+  margin-top: -8px;
+}
+.rule-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.rule-when select.input,
+.rule-threshold .input,
+.rule-condition .field > select.input {
+  width: auto;
+  height: 36px;
+  padding-left: 14px;
+  font-size: 13.5px;
+}
+.rule-when select.input,
+.rule-threshold select.input,
+.rule-condition .field > select.input {
+  padding-right: 34px;
+  background-position: right 10px center;
+}
+.rule-condition .field > select.input {
+  align-self: flex-start;
+}
+.rule-threshold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rule-threshold input.input {
+  width: 84px;
+  padding: 0 12px;
+}
+.rule-unit {
+  font-size: 13.5px;
+  color: var(--d-muted);
+}
+.rule-condition .field .seg {
+  align-self: flex-start;
+}
+.rule-channels {
+  display: flex;
+  flex-direction: column;
+}
+.rule-channel {
+  display: grid;
+  grid-template-columns: 18px 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 12px 16px;
+  border-bottom: 1px solid var(--d-line-faint);
+  cursor: pointer;
+}
+.rule-channel:last-child {
+  border-bottom: 0;
+}
+.rule-channel.unset {
+  cursor: default;
+}
+.rule-channel .check {
+  min-height: 0;
+}
+.rule-channel-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rule-channel.unset .rule-channel-text .t-small {
+  color: var(--d-muted);
+}
+.rule-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 20px;
+  border-top: 1px solid var(--d-line-faint);
+}
+.rule-top :is(h1, p),
+.rule-head h1 {
+  margin: 0;
+}
