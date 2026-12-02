@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"pier/internal/store"
 )
@@ -35,9 +37,12 @@ const (
 	Resend = "resend"
 )
 
-// ChatSettings says which service a channel's webhook URL belongs to.
+// ChatSettings says which service a channel's webhook URL belongs to, and
+// the channel it posts in, as whoever set it up named it: neither Slack nor
+// Discord says which channel a webhook URL is for.
 type ChatSettings struct {
-	Service string `json:"service"` // slack or discord
+	Service string `json:"service"`           // slack or discord
+	Channel string `json:"channel,omitempty"` // #ops, or @someone for a Slack DM
 }
 
 // Chat services.
@@ -222,6 +227,23 @@ func ChatService(raw string) (string, error) {
 		return Discord, nil
 	}
 	return "", errors.New("That isn't a Slack or Discord webhook URL. Use Webhook for anything else.")
+}
+
+// ChatChannel tidies the name of the channel a chat webhook posts in: "ops"
+// becomes "#ops", and "@someone" stays, for a webhook that posts to a person.
+// An empty name is allowed; the dashboard then doesn't name the channel.
+func ChatChannel(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(name, "#") && !strings.HasPrefix(name, "@") {
+		name = "#" + name
+	}
+	if utf8.RuneCountInString(name) > 81 || strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "", errors.New("Write the channel's name as Slack or Discord shows it, like #ops.")
+	}
+	return name, nil
 }
 
 // WebhookURL checks a URL Pier is to post alerts to.

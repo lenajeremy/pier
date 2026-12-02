@@ -557,3 +557,28 @@ func TestEmailThroughResend(t *testing.T) {
 		t.Fatalf("a bad key reported %v", err)
 	}
 }
+
+// A chat channel's name is kept as Slack and Discord show it.
+func TestChatChannel(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                            "",
+		"  ":                          "",
+		"ops":                         "#ops",
+		" #ops ":                      "#ops",
+		"@jeremiah":                   "@jeremiah",
+		"#alerts-prod":                "#alerts-prod",
+		"two words":                   "bad",
+		"#" + strings.Repeat("a", 81): "bad",
+	} {
+		got, err := ChatChannel(raw)
+		if want == "bad" {
+			if err == nil {
+				t.Errorf("ChatChannel(%q) = %q, want an error", raw, got)
+			}
+			continue
+		}
+		if got != want || err != nil {
+			t.Errorf("ChatChannel(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+}

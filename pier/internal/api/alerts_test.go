@@ -198,3 +198,31 @@ func TestAlertEmailsPerPerson(t *testing.T) {
 		t.Fatalf("without a session: %d", resp.StatusCode)
 	}
 }
+
+// A Slack or Discord channel keeps the name it was given, which alert rules
+// show, and it can be renamed without pasting the URL again.
+func TestChatChannelName(t *testing.T) {
+	srv, c, st := alertServer(t)
+	if err := st.EnsureProject(context.Background(), "shop"); err != nil {
+		t.Fatal(err)
+	}
+	slackURL := "https://hooks.slack.com/services/T000/B000/SLACKSECRET"
+	if code, out := raw(t, c, "PUT", srv.URL+"/api/alerts/chat", `{"url":"`+slackURL+`","channel":"ops"}`); code != 200 || !strings.Contains(out, `"channel":"#ops"`) {
+		t.Fatalf("save chat with a channel: %d %s", code, out)
+	}
+	if code, out := raw(t, c, "GET", srv.URL+"/api/projects/shop/alert-rules", ""); code != 200 || !strings.Contains(out, `"note":"Posts in #ops"`) {
+		t.Fatalf("the rule form doesn't name the channel: %d %s", code, out)
+	}
+	if code, out := raw(t, c, "PUT", srv.URL+"/api/alerts/chat", `{"channel":"#alerts"}`); code != 200 || !strings.Contains(out, `"channel":"#alerts"`) || !strings.Contains(out, `"set":["url"]`) {
+		t.Fatalf("rename without the URL: %d %s", code, out)
+	}
+	if code, out := raw(t, c, "PUT", srv.URL+"/api/alerts/chat", `{"channel":"two words"}`); code != 400 || !strings.Contains(out, `"field":"channel"`) {
+		t.Fatalf("a name with a space: %d %s", code, out)
+	}
+	if code, out := raw(t, c, "PUT", srv.URL+"/api/alerts/chat", `{"channel":""}`); code != 200 || strings.Contains(out, `"channel":"#`) {
+		t.Fatalf("clearing the name: %d %s", code, out)
+	}
+	if _, out := raw(t, c, "GET", srv.URL+"/api/projects/shop/alert-rules", ""); !strings.Contains(out, `"note":"Posts in the channel it was set up for"`) {
+		t.Fatalf("without a name: %s", out)
+	}
+}

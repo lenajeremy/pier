@@ -100,7 +100,8 @@ type channelRequest struct {
 	APIKey   string `json:"api_key"`  // empty keeps the one that's saved
 	From     string `json:"from"`
 	// Slack, Discord and webhooks
-	URL string `json:"url"` // empty keeps the one that's saved
+	URL     string `json:"url"`     // empty keeps the one that's saved
+	Channel string `json:"channel"` // Slack and Discord: the channel's name
 }
 
 func fieldError(w http.ResponseWriter, field, msg string) {
@@ -190,8 +191,13 @@ func (a *API) setAlertChannel(w http.ResponseWriter, r *http.Request) {
 			fieldError(w, "url", err.Error())
 			return
 		}
+		name, err := alerts.ChatChannel(req.Channel)
+		if err != nil {
+			fieldError(w, "channel", err.Error())
+			return
+		}
 		secrets["url"] = url
-		settings = alerts.ChatSettings{Service: service}
+		settings = alerts.ChatSettings{Service: service, Channel: name}
 	case alerts.Webhook:
 		url := strings.TrimSpace(req.URL)
 		if url == "" {

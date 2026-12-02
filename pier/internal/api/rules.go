@@ -173,6 +173,9 @@ func (a *API) ruleChannels(ctx context.Context) []ruleChannel {
 			if ok && c.Chat != nil {
 				ch.Name = map[string]string{alerts.Slack: "Slack", alerts.Discord: "Discord"}[c.Chat.Service]
 				ch.Note = "Posts in the channel it was set up for"
+				if c.Chat.Channel != "" {
+					ch.Note = "Posts in " + c.Chat.Channel
+				}
 			}
 		case alerts.Webhook:
 			ch.Name = "Webhook"

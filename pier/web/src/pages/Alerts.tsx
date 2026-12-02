@@ -16,7 +16,7 @@ type Email = { provider: 'smtp' | 'resend'; host?: string; port?: number; user?:
 type Channel = {
   kind: Kind
   email?: Email
-  chat?: { service: 'slack' | 'discord' }
+  chat?: { service: 'slack' | 'discord'; channel?: string }
   set: string[] // which secrets are saved: password, api_key, url, signing
   updated_at: string
   last_sent?: string
@@ -158,7 +158,10 @@ export function Alerts() {
       icon: <Chat />,
       name: 'Slack or Discord',
       off: 'Post alerts in a channel, with the webhook URL Slack or Discord gives you.',
-      on: (c) => (c.chat?.service === 'discord' ? 'Posts in a Discord channel.' : 'Posts in a Slack channel.'),
+      on: (c) => {
+        const service = c.chat?.service === 'discord' ? 'Discord' : 'Slack'
+        return c.chat?.channel ? `Posts in ${c.chat.channel} on ${service}.` : `Posts in a ${service} channel.`
+      },
     },
     {
       kind: 'webhook',
@@ -448,22 +451,28 @@ function UrlDialog({ kind, saved, onClose, onDone }: {
   onDone: (signingSecret?: string) => void
 }) {
   const [url, setUrl] = useState('')
+  const [channel, setChannel] = useState(saved?.chat?.channel ?? '')
   const [problem, setProblem] = useState<Fault>(null)
   const [busy, setBusy] = useState(false)
   const has = !!saved?.set.includes('url')
+  const chat = kind === 'chat'
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setProblem(null)
     try {
-      const r = await api<{ signing_secret?: string }>(`/api/alerts/${kind}`, { method: 'PUT', body: JSON.stringify({ url: url.trim() }) })
+      const body = chat ? { url: url.trim(), channel: channel.trim() } : { url: url.trim() }
+      const r = await api<{ signing_secret?: string }>(`/api/alerts/${kind}`, { method: 'PUT', body: JSON.stringify(body) })
       onDone(r.signing_secret)
     } catch (err) {
       setProblem(fault(err))
       setBusy(false)
     }
   }
-  const chat = kind === 'chat'
+  // A saved chat channel can be renamed without pasting its URL again.
+  const ready = url.trim() !== '' || (chat && has && channel.trim() !== (saved?.chat?.channel ?? ''))
+  const urlProblem = problem && problem.field !== 'channel' ? problem : null
+  const channelProblem = problem?.field === 'channel' ? problem : null
   return (
     <Dialog
       wide
@@ -476,7 +485,7 @@ function UrlDialog({ kind, saved, onClose, onDone }: {
           <button className="btn quiet medium" type="button" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button className="btn primary medium" type="submit" disabled={busy || !url.trim()}>
+          <button className="btn primary medium" type="submit" disabled={busy || !ready}>
             {busy && <Spinner />}
             {busy ? 'Saving…' : 'Save'}
           </button>
@@ -488,7 +497,7 @@ function UrlDialog({ kind, saved, onClose, onDone }: {
           ? 'In Slack, add an incoming webhook to the channel. In Discord, open the channel’s settings, then Integrations, then Webhooks. Pier tells which it is from the URL, and posts in each one’s own format.'
           : 'Pier POSTs each alert to this URL as JSON. The first time, it makes a signing secret and shows it to you once, so the receiver can check each alert came from Pier.'}
       </p>
-      <label className={'field' + (problem ? ' error' : '')}>
+      <label className={'field' + (urlProblem ? ' error' : '')}>
         <span className="field-label">{chat ? 'Webhook URL' : 'URL'}</span>
         <input
           className="input mono"
@@ -502,14 +511,39 @@ function UrlDialog({ kind, saved, onClose, onDone }: {
           autoCapitalize="off"
           autoComplete="off"
         />
-        {problem ? (
+        {urlProblem ? (
           <span className="field-message" role="alert">
-            {problem.text}
+            {urlProblem.text}
           </span>
         ) : (
           <span className="t-note">The URL is a secret. It's stored encrypted, and Pier never shows it again.</span>
         )}
       </label>
+      {chat && (
+        <label className={'field' + (channelProblem ? ' error' : '')}>
+          <span className="field-label">Channel</span>
+          <input
+            className="input"
+            value={channel}
+            placeholder="#ops"
+            maxLength={81}
+            onChange={(e) => {
+              setChannel(e.target.value)
+              setProblem(null)
+            }}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoComplete="off"
+          />
+          {channelProblem ? (
+            <span className="field-message" role="alert">
+              {channelProblem.text}
+            </span>
+          ) : (
+            <span className="t-note">The channel you picked when you made the webhook. Alert rules show it.</span>
+          )}
+        </label>
+      )}
     </Dialog>
   )
 }
