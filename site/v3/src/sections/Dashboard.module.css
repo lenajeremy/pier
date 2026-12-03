@@ -180,7 +180,7 @@
 
 .tr {
   display: grid;
-  grid-template-columns: 90px 110px minmax(0, 1fr) 110px;
+  grid-template-columns: 90px minmax(0, 1fr) 110px;
   align-items: center;
   height: 50px;
   font-size: 14px;
@@ -214,6 +214,7 @@
 }
 
 .msg {
+  display: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -283,21 +284,23 @@
   background: var(--text);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 900px) {
   .tabs {
     display: flex;
   }
+}
 
+@media (min-width: 768px) {
   .aliases {
     grid-template-columns: 1fr 1fr;
     padding: 24px;
   }
 
   .tr {
-    grid-template-columns: 130px 170px minmax(0, 1fr) 110px 140px 130px;
+    grid-template-columns: 130px 170px minmax(0, 1fr) 130px;
   }
 
-  .optional {
+  .msg {
     display: block;
   }
 
@@ -311,11 +314,37 @@
   }
 
   .commands {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cmd {
     padding: 26px 28px;
+  }
+
+  .cmd:nth-child(even) {
+    border-left: 1px dashed rgba(255, 255, 255, 0.1);
+  }
+
+  .cmd:nth-child(odd) {
+    padding-left: 0;
+  }
+}
+
+@media (min-width: 1024px) {
+  .tr {
+    grid-template-columns: 130px 170px minmax(0, 1fr) 110px 140px 130px;
+  }
+
+  .optional {
+    display: block;
+  }
+
+  .commands {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cmd:nth-child(n) {
+    padding-left: 28px;
     border-left: 1px dashed rgba(255, 255, 255, 0.1);
   }
 

@@ -33,6 +33,17 @@
   color: var(--muted);
 }
 
+.lede a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 4px;
+}
+
+.lede a:hover {
+  text-decoration-color: var(--text);
+}
+
 .list {
   border-top: 1px solid var(--line);
 }

@@ -66,8 +66,8 @@ export function Push() {
         <div className={s.copy}>
           <Heading id="push-title" text="One push, one new row." className={s.title} />
           <p className={s.lede}>
-            Push any branch. Pier builds it in a throwaway container, keeps the result as a deployment that never
-            changes, and gives it its own address with HTTPS.
+            Push a branch to GitHub or straight to your server, or run pier deploy in a folder. Pier builds it in a
+            throwaway container, keeps the result for good, and gives it its own address with HTTPS.
           </p>
           <ol className={s.steps}>
             {steps.map((x, i) => (

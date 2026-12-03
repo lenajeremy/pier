@@ -2,38 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Flaps } from '../flap/Flaps'
 import { gsap, motionOn, useInView, useMedia } from '../lib/motion'
 import { InstallCommand, commands } from '../components/InstallCommand'
-import { Logo } from '../components/Logo'
+import { Nav } from '../components/Nav'
 import { Fit } from '../components/Fit'
 import { board, COLS, INK, type BoardRow } from '../story'
 import s from './Hero.module.css'
-
-const links = [
-  ['How it works', '#push'],
-  ['Rollbacks', '#rollback'],
-  ['Architecture', '#architecture'],
-  ['FAQ', '#faq'],
-] as const
-
-export function Nav() {
-  return (
-    <header className={s.nav}>
-      <a href="#top" className={s.logo} aria-label="Pier, back to top">
-        <Logo />
-        <span>pier</span>
-      </a>
-      <nav aria-label="Main" className={s.links}>
-        {links.map(([l, h]) => (
-          <a key={h} href={h}>
-            {l}
-          </a>
-        ))}
-      </nav>
-      <a href="#install" className={s.cta}>
-        Install
-      </a>
-    </header>
-  )
-}
 
 /** The hero board: every address on the server, and what it serves. It boots
  * row by row, then keeps working while it's on screen: a build finishes, a
@@ -151,13 +123,13 @@ export function Hero() {
       </div>
       <div className={s.intro}>
         <p>
-          Pier is a deploy platform for the server you already have. Every git push gets its own address, and the board
-          flips the moment it changes.
+          Pier is a deploy platform for the server you already have. Every git push gets its own address, with Postgres,
+          files, analytics and alerts built in.
         </p>
         <InstallCommand cmd={commands.server} label="Install Pier on your server" className={s.form} />
         <p className={s.note}>
           Run it on a Linux server with Docker. It sets up Pier, then asks you to create the owner's account.{' '}
-          <a href="https://github.com/lenajeremy/pier/tree/main/pier#readme">Read the guide</a>
+          <a href="/docs/quickstart/">Read the quickstart</a>
         </p>
       </div>
       <LiveBoard key={phone ? 'p' : 'd'} phone={phone} />

@@ -1,0 +1,172 @@
+/* The section, the heading and the card's look are the three kinds of app's. */
+.more {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 4px;
+  white-space: nowrap;
+}
+
+.more:hover {
+  text-decoration-color: var(--text);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  width: 100%;
+  max-width: 1248px;
+  margin: 0 auto;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding: 28px;
+  border-radius: 14px;
+  background: rgba(12, 16, 25, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.text h3 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+.text p {
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--muted);
+}
+
+.water {
+  margin: auto -28px -10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.water > div {
+  --label: 340px;
+  --inset: 28px;
+}
+
+.visits {
+  --bars: 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.count {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.count p {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: -8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: 8px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.lines li:last-child {
+  border-bottom: 0;
+}
+
+.lines i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--amber);
+}
+
+.lines span:nth-child(2) {
+  color: var(--dim);
+}
+
+.lines span:nth-child(3) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 599px) {
+  .panel {
+    padding: 22px 20px;
+  }
+
+  .water {
+    margin: 0 -20px -10px;
+  }
+
+  .water > div {
+    --inset: 20px;
+  }
+
+  .lines li {
+    align-items: start;
+  }
+
+  .lines i {
+    margin-top: 6px;
+  }
+
+  .lines span:nth-child(3) {
+    white-space: normal;
+  }
+}
+
+@media (min-width: 900px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .trace {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 1280px) {
+  .grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+
+  .trace {
+    grid-column: auto;
+    grid-row: span 2;
+  }
+
+  .water > div {
+    --label: 326px;
+    --row: 46px;
+  }
+}

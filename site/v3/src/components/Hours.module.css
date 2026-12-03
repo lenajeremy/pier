@@ -1,0 +1,60 @@
+.hours {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.bars {
+  display: flex;
+  flex: 1;
+  min-height: var(--bars, 180px);
+  border-bottom: 1px solid var(--line);
+}
+
+.bars[data-picks] {
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.bars > span {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  padding: 0 min(3px, 0.4vw);
+}
+
+.bars i {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--blue);
+  opacity: 0.5;
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform 700ms var(--ease-out);
+}
+
+.bars[data-play] i {
+  transform: none;
+}
+
+.bars[data-picked] i {
+  opacity: 0.3;
+}
+
+.bars span[data-on] i {
+  opacity: 1;
+}
+
+.times {
+  position: relative;
+  height: 16px;
+  margin-top: 6px;
+}
+
+.times span {
+  position: absolute;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}

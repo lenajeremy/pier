@@ -157,6 +157,20 @@
   color: var(--text);
 }
 
+/* Phones: smaller tiles, so PIER stays in its own column. */
+@media (max-width: 599px) {
+  .header .cell {
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .pierHead :global(.flaps) {
+    --w: 15px;
+    --h: 23px;
+    --f: 13px;
+  }
+}
+
 @media (min-width: 900px) {
   .head {
     flex-direction: row;

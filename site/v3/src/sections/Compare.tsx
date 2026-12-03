@@ -11,9 +11,9 @@ const groups: { name: string; rows: Row[] }[] = [
   {
     name: 'Where it runs',
     rows: [
-      { feature: 'Runs on your own server', note: 'Your code, data and logs stay on a machine you control.', cells: ['yes', 'no', 'yes', 'yes'] },
+      { feature: 'Runs on your own server', note: 'Your code, databases and logs stay on your machine.', cells: ['yes', 'no', 'yes', 'yes'] },
       { feature: 'What you pay for', note: 'The bill that arrives each month.', cells: ['Your server', 'Seats and usage', 'Your server or theirs', 'Your server'] },
-      { feature: 'A web dashboard', note: 'See and change deployments without a terminal.', cells: ['yes', 'yes', 'yes', 'CLI only'] },
+      { feature: 'A web dashboard', note: 'See and change deployments without a terminal.', cells: ['yes', 'yes', 'yes', 'In Dokku Pro'] },
     ],
   },
   {
@@ -28,8 +28,18 @@ const groups: { name: string; rows: Row[] }[] = [
     name: 'Running',
     rows: [
       { feature: 'Previews that sleep when idle', note: "A preview's server holds no memory while nobody visits.", cells: ['yes', 'yes', 'no', 'no'] },
-      { feature: 'Long-running Docker services', note: 'Workers, bots and anything with a Dockerfile.', cells: ['yes', 'no', 'yes', 'yes'] },
+      { feature: 'Servers that stay up', note: 'A Dockerfile that keeps running between requests.', cells: ['yes', 'Stops when idle', 'yes', 'yes'] },
       { feature: 'Custom domains with HTTPS', note: 'Certificates issued and renewed for you.', cells: ['yes', 'yes', 'yes', 'With a plugin'] },
+      { feature: 'Scheduled jobs', note: 'Work that runs on a timetable.', cells: ['yes', 'yes', 'yes', 'yes'] },
+      { feature: 'Postgres', note: 'A database for each project, with nightly backups.', cells: ['yes', 'From a partner', 'yes', 'With a plugin'] },
+    ],
+  },
+  {
+    name: 'Monitoring',
+    rows: [
+      { feature: 'Visitor analytics', note: 'Pages, referrers and browsers, with no code to add.', cells: ['yes', 'With a package', 'yes', 'no'] },
+      { feature: 'Traces in the dashboard', note: 'Which call made a request slow.', cells: ['yes', 'yes', 'no', 'no'] },
+      { feature: 'Alerts on your own metrics', note: 'A rule on any metric or log, sent to Slack or email.', cells: ['yes', 'Paid add-on', 'no', 'no'] },
     ],
   },
 ]
@@ -54,7 +64,7 @@ export function Compare() {
     <section id="compare" className={s.section} aria-labelledby="compare-title">
       <div className={s.head}>
         <Heading id="compare-title" text="How Pier compares." className={s.title} />
-        <p className={s.lede}>The workflow of a hosted platform, on a server you control. Checked against each project's docs in November 2026.</p>
+        <p className={s.lede}>The workflow of a hosted platform, on a server you control. Checked against each project's docs in December 2026.</p>
       </div>
       <div ref={ref} className={s.table} data-seen={seen ? '' : undefined} role="table" aria-label="Pier compared with Vercel, Coolify and Dokku">
         <div className={`${s.row} ${s.header}`} role="row">

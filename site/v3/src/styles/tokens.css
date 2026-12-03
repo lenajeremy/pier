@@ -28,6 +28,8 @@
   --teal: #62d8c6; /* Docker, healthy, awake */
   --blue: #8db2f8; /* pierd */
   --asleep: #8e96aa;
+  --red: #ff8080; /* an alert that's firing, as in the dashboard */
+  --amber: #f0b85c; /* a warning in the logs, as in the dashboard */
 
   /* Washes behind every section */
   --wash-navy: rgba(30, 44, 98, 0.55);

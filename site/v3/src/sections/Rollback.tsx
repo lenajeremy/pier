@@ -6,7 +6,7 @@ import { gsap, motionOn } from '../lib/motion'
 import { INK } from '../story'
 import s from './Rollback.module.css'
 
-const CMD = 'pier rollback blog'
+const CMD = 'pier rollback'
 const kept = [
   { id: '8f3a2c', text: 'Add search page, 2 hours ago' },
   { id: '41d0e9', text: 'Fix RSS dates, yesterday' },

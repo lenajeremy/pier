@@ -17,9 +17,16 @@ export function startSmoothScroll() {
   if (!motionOn()) return null
   const lenis = new Lenis({ lerp: 0.1, wheelMultiplier: 1 })
   lenis.on('scroll', ScrollTrigger.update)
-  gsap.ticker.add((t) => lenis.raf(t * 1000))
+  const tick = (t: number) => lenis.raf(t * 1000)
+  gsap.ticker.add(tick)
   gsap.ticker.lagSmoothing(0)
-  return lenis
+  return {
+    scrollTo: lenis.scrollTo.bind(lenis),
+    destroy: () => {
+      gsap.ticker.remove(tick)
+      lenis.destroy()
+    },
+  }
 }
 
 /** seen: true once the element has entered the viewport. visible: true while

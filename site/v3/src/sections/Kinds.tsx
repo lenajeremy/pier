@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { Flaps } from '../flap/Flaps'
-import { Figure } from '../components/Figure'
+import { Figure, type FigureKind } from '../components/Figure'
 import { Heading } from '../components/Heading'
 import { useInView } from '../lib/motion'
 import { INK } from '../story'
 import s from './Kinds.module.css'
 
-function Card({
+/** A figure, its status on tiles, what it is, and one look at it running. */
+export function Card({
   figure,
   status,
   ink,
@@ -14,7 +15,7 @@ function Card({
   text,
   children,
 }: {
-  figure: 'frontends' | 'functions' | 'services'
+  figure: FigureKind
   status: string
   ink: string
   title: string
@@ -77,12 +78,12 @@ export function Kinds() {
           status="healthy"
           ink={INK.teal}
           title="Dockerfiles"
-          text="A Dockerfile at the root builds as written. In production it runs for good, with health checks, restarts after a crash and updates with no downtime."
+          text="A Dockerfile at the root builds as written. In production it runs for good, checked every 30 seconds, restarted when it fails and updated with no downtime."
         >
           <dl className={s.facts}>
             <div>
               <dt>Health check</dt>
-              <dd>GET /healthz every 10s</dd>
+              <dd>GET /healthz every 30s</dd>
             </div>
             <div>
               <dt>Last answer</dt>

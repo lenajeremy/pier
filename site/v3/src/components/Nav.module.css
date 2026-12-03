@@ -1,0 +1,82 @@
+.nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 76px;
+  padding: 0 var(--gutter);
+  position: relative;
+  z-index: 2;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 220px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.links {
+  display: none;
+}
+
+.end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The links don't fit on a phone, but the docs do. */
+.docs {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.cta {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  background: var(--text);
+  color: var(--ground);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+  .links {
+    display: flex;
+    gap: 30px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  .links a:hover,
+  .links a[aria-current] {
+    color: var(--text);
+  }
+
+  .docs {
+    display: none;
+  }
+
+  .end {
+    justify-content: flex-end;
+    width: 220px;
+  }
+}
+
+@media (max-width: 899px) {
+  .logo {
+    width: auto;
+  }
+}

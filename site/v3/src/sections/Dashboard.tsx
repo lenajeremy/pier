@@ -13,12 +13,12 @@ const rows = [
 ]
 
 const commands = [
-  ['pier rollback blog', 'Point production back at the previous deployment.'],
+  ['pier deploy --prod', 'Build this folder and put it in production.'],
   ['pier promote c19e77', 'Make a preview deployment the production one.'],
-  ['pier logs blog --follow', 'Stream logs from whatever production serves.'],
-  ['pier env set API_KEY --preview', 'Add an encrypted variable only previews can read.'],
-  ['pier domains add blog example.com', 'Attach your own domain. HTTPS follows on the first visit.'],
-  ['pier board', 'Every address on your server, and what each one serves.'],
+  ['pier logs blog --follow', 'Follow every request as it arrives.'],
+  ['pier env set KEY=abc --env preview', 'Add an encrypted variable only previews can read.'],
+  ['pier db tunnel --env .env.local', "Reach the project's Postgres from your computer."],
+  ['pier docs', 'The whole guide, for you or your coding agent.'],
 ]
 
 function Command({ cmd, text, play, delay }: { cmd: string; text: string; play: boolean; delay: number }) {
@@ -54,8 +54,8 @@ export function Dashboard() {
       <div className={s.head}>
         <Heading id="dash-title" text="Click it or script it." className={s.title} />
         <p className={s.lede}>
-          The dashboard and the pier command both talk to the same API on your server, so anything you can click, you can
-          also script.
+          The dashboard and the pier command talk to the same API on your server. Invite your team to one, and give your
+          scripts and coding agents the other.
         </p>
       </div>
 
@@ -70,7 +70,10 @@ export function Dashboard() {
             <span className={s.tabOn}>Deployments</span>
             <span>Domains</span>
             <span>Variables</span>
-            <span>Logs</span>
+            <span>Database</span>
+            <span>Storage</span>
+            <span>Analytics</span>
+            <span>Jobs</span>
             <span>Settings</span>
           </div>
         </div>
@@ -112,7 +115,7 @@ export function Dashboard() {
           <div className={`${s.tr} ${s.th}`}>
             <span>Deployment</span>
             <span>Branch</span>
-            <span>Commit message</span>
+            <span className={s.msg}>Commit message</span>
             <span className={s.optional}>Build</span>
             <span className={s.optional}>Created</span>
             <span>Serving</span>

@@ -20,6 +20,7 @@ export function Flaps({
   play = true,
   delay = 0,
   stagger,
+  extra,
   className,
   size = 'md',
   label,
@@ -31,6 +32,8 @@ export function Flaps({
   play?: boolean
   delay?: number
   stagger?: number
+  /** Characters that pass before the right one lands. Fewer is quicker. */
+  extra?: number
   className?: string
   size?: 'xl' | 'lg' | 'md' | 'sm' | 'xs'
   label?: string
@@ -61,7 +64,7 @@ export function Flaps({
       shown.current = true
       return
     }
-    r.show(values, { start: shown.current ? 0 : delay, stagger, inks })
+    r.show(values, { start: shown.current ? 0 : delay, stagger, extra, inks })
     shown.current = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, play])

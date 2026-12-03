@@ -5,11 +5,11 @@ import { gsap, motionOn } from '../lib/motion'
 import s from './Architecture.module.css'
 
 const parts = [
-  { name: 'pierd', part: 'pierd', color: 'var(--blue)', role: 'The daemon', text: 'The daemon on your server. It takes pushes, runs builds, keeps every deployment in SQLite and serves the API and the dashboard.' },
-  { name: 'caddy', part: 'caddy', color: 'var(--pink)', role: 'Routing and HTTPS', text: 'Routes every address to the right deployment and gets a certificate the first time a new domain is visited.' },
-  { name: 'docker', part: 'docker', color: 'var(--teal)', role: 'Builds and containers', text: 'Each build runs in a throwaway container. Previews sleep when idle; production runs for good, health-checked.' },
+  { name: 'pierd', part: 'pierd', color: 'var(--blue)', role: 'The daemon', text: 'The daemon on your server. It takes pushes, runs builds and jobs, watches production, sends alerts and serves the dashboard. Its own records are SQLite files.' },
+  { name: 'caddy', part: 'caddy', color: 'var(--pink)', role: 'Routing and HTTPS', text: 'Built into pierd. It routes every address to the right deployment, and gets and renews their HTTPS certificates.' },
+  { name: 'docker', part: 'docker', color: 'var(--teal)', role: 'Builds and containers', text: 'Each build runs in a throwaway container. Previews sleep when idle; production runs for good, health-checked. Postgres runs here too.' },
   { name: 'dashboard', part: 'pierd', color: 'var(--blue)', role: 'Built into pierd', text: "A web app served by pierd itself, so there's nothing extra to host. It uses the same API as the CLI." },
-  { name: 'pier', part: 'laptop', color: 'var(--violet)', role: 'The CLI on your laptop', text: 'Logs, rollbacks, variables and domains from your terminal. Deploys themselves are a plain git push.' },
+  { name: 'pier', part: 'laptop', color: 'var(--violet)', role: 'The CLI on your laptop', text: 'Deploys, logs, rollbacks, variables, databases and files from your terminal.' },
 ]
 
 const LABEL_PART: Record<string, string> = {
@@ -93,7 +93,7 @@ export function Architecture() {
     <section id="architecture" className={s.section} aria-labelledby="arch-title">
       <div className={s.head}>
         <Heading id="arch-title" text="Small enough to understand." className={s.title} />
-        <p className={s.lede}>One Go daemon and one CLI, on top of Caddy and Docker. There's no cluster to run and no database server to look after.</p>
+        <p className={s.lede}>One Go daemon and one CLI, with Caddy built in and Docker underneath. There's no cluster to run, and one command updates it.</p>
       </div>
       <div className={s.body}>
         <ul className={s.list}>

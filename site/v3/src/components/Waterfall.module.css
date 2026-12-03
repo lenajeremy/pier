@@ -1,0 +1,171 @@
+/* Span names take --label, the bars take the rest. */
+.water {
+  --label: 360px;
+  --row: 34px;
+  --inset: 18px;
+  min-width: 0;
+}
+
+.axis,
+.row {
+  display: grid;
+  grid-template-columns: var(--label) minmax(0, 1fr);
+  align-items: center;
+  width: 100%;
+}
+
+.axis {
+  height: 34px;
+  font-size: 12px;
+  color: var(--dim);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.rows {
+  position: relative;
+  padding: 6px 0;
+}
+
+.row {
+  height: var(--row);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition: background-color 200ms ease;
+}
+
+.water[data-picks] .row {
+  cursor: pointer;
+}
+
+.row[data-on],
+.row[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 16px 0 var(--inset);
+  font-size: 13px;
+}
+
+.label i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.service {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.name {
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  position: relative;
+  height: 100%;
+  margin-right: var(--inset);
+}
+
+.axis .track > span {
+  position: absolute;
+  top: 8px;
+  font-family: var(--mono);
+  line-height: 18px;
+  transform: translateX(-50%);
+}
+
+.axis .track > span:first-child {
+  transform: none;
+}
+
+.span {
+  position: absolute;
+  top: calc(50% - 5px);
+  min-width: 3px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+[data-service='pier'] {
+  background: var(--blue);
+}
+
+[data-service='shop'] {
+  background: var(--pink);
+}
+
+/* The other bars step back, and their names stay easy to read. */
+.row .span,
+.row .label i {
+  opacity: 0.6;
+  transition: opacity 200ms ease;
+}
+
+.row[data-on] .span,
+.row[data-on] .label i,
+.row[aria-pressed='true'] .span,
+.row[aria-pressed='true'] .label i {
+  opacity: 1;
+}
+
+.row[data-on] .name,
+.row[aria-pressed='true'] .name {
+  color: var(--text);
+}
+
+/* Phones: the name on its own line, its bar under it. */
+@media (max-width: 767px) {
+  .axis {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    padding: 8px 0 10px;
+  }
+
+  .label {
+    margin: 0 var(--inset);
+  }
+
+  .service {
+    display: none;
+  }
+
+  .track {
+    height: 8px;
+    margin: 6px var(--inset) 0;
+  }
+
+  .span {
+    top: 0;
+    height: 8px;
+  }
+}

@@ -83,8 +83,8 @@ export function Ending() {
         </li>
       </ol>
       <p className={s.after}>
-        Then run <code>pier deploy</code> in a project, or connect GitHub from the dashboard.{' '}
-        <a href="https://github.com/lenajeremy/pier/releases">Release notes</a>
+        Then run <code>pier login</code> and <code>pier deploy</code> in a project, or connect GitHub from the dashboard.{' '}
+        <a href="/docs/quickstart/">The quickstart</a> goes through each step.
       </p>
     </section>
   )

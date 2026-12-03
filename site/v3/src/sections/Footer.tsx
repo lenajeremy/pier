@@ -4,16 +4,17 @@ import { useInView } from '../lib/motion'
 import s from './Footer.module.css'
 
 const cols = [
-  { title: 'Product', links: [['How it works', '#push'], ['Rollbacks', '#rollback'], ['Architecture', '#architecture'], ['Compare', '#compare']] },
+  { title: 'Product', links: [['How it works', '/#push'], ['Rollbacks', '/#rollback'], ['Data', '/#data'], ['Monitoring', '/monitoring/']] },
+  { title: 'Details', links: [['Architecture', '/#architecture'], ['Compare', '/#compare'], ['FAQ', '/#faq'], ['Install', '#install']] },
+  { title: 'Docs', links: [['Quickstart', '/docs/quickstart/'], ['Frameworks', '/docs/frameworks/'], ['Commands', '/docs/cli/'], ['Troubleshooting', '/docs/troubleshooting/']] },
   {
     title: 'Project',
     links: [
       ['GitHub', 'https://github.com/lenajeremy/pier'],
       ['Releases', 'https://github.com/lenajeremy/pier/releases'],
-      ['Docs', 'https://github.com/lenajeremy/pier/tree/main/pier#readme'],
+      ['Issues', 'https://github.com/lenajeremy/pier/issues'],
     ],
   },
-  { title: 'About', links: [['Contact', '#'], ['Privacy', '#']] },
 ]
 
 export function Footer() {
@@ -26,7 +27,7 @@ export function Footer() {
             <Logo />
             <span>pier</span>
           </a>
-          <p>Git push deploys, branch previews and rollbacks on a server you own.</p>
+          <p>Git push deploys, databases, analytics and alerts on a server you own.</p>
         </div>
         <nav className={s.cols} aria-label="Footer">
           {cols.map((c) => (

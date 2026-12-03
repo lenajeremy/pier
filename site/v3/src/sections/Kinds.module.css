@@ -4,6 +4,7 @@
   gap: 56px;
   padding: var(--section-y) var(--gutter);
   background:
+    linear-gradient(var(--ground), transparent 140px, transparent calc(100% - 140px), var(--ground)),
     radial-gradient(45% 55% at 85% 10%, rgba(30, 44, 98, 0.3), transparent 70%),
     radial-gradient(40% 50% at 10% 100%, rgba(70, 24, 66, 0.22), transparent 70%),
     var(--ground);
@@ -114,6 +115,10 @@
   font-size: 13px;
   line-height: 21px;
   color: var(--muted);
+}
+
+.break {
+  overflow-wrap: anywhere;
 }
 
 .dim {

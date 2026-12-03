@@ -114,6 +114,7 @@
   }
 
   .cols {
-    gap: 80px;
+    flex-wrap: nowrap;
+    gap: clamp(32px, 5.2vw, 80px);
   }
 }

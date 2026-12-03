@@ -1,0 +1,20 @@
+/* The landing page's hero, without its tilted board. */
+.hero {
+  min-height: 0;
+  padding-bottom: var(--section-y);
+}
+
+.board {
+  width: calc(100% - 2 * var(--gutter));
+  margin-top: 56px;
+}
+
+.row {
+  display: block;
+  border-radius: 4px;
+  transition: filter 200ms ease;
+}
+
+.row:hover {
+  filter: brightness(1.35);
+}

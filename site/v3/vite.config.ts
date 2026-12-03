@@ -10,8 +10,9 @@ export default defineConfig({
   build: {
     outDir: '../server/dist-v3',
     emptyOutDir: true,
+    // One HTML file per page: the server answers /monitoring/ with its folder's.
     // The docs plugin adds the rest of the docs' pages.
-    rollupOptions: { input: ['index.html', 'docs/index.html'] },
+    rollupOptions: { input: ['index.html', 'monitoring/index.html', 'docs/index.html'] },
   },
   server: {
     proxy: { '/api': 'http://localhost:8080' },
