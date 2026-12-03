@@ -140,3 +140,7 @@ make test            # run all product and website tests
 ```
 
 See [pier/README.md](pier/README.md) and [site/README.md](site/README.md) for development details.
+
+## Licence
+
+Pier is open source under the [MIT licence](LICENSE). The fonts it ships with, Schibsted Grotesk and Red Hat Mono, are under the SIL Open Font License, which is next to them in [`pier/internal/router/pages`](pier/internal/router/pages).
