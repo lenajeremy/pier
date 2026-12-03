@@ -1,0 +1,149 @@
+.dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: none;
+  max-height: none;
+  margin: 12vh auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--text);
+}
+
+.dialog::backdrop {
+  background: rgba(3, 4, 8, 0.72);
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: var(--panel-solid);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.field {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 10px 0 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-size: 17px;
+}
+
+.field input:focus-visible {
+  box-shadow: none;
+}
+
+.field input::placeholder {
+  color: var(--dim);
+}
+
+.field button {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.field button:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+
+.hits {
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.hits li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  scroll-margin: 8px;
+}
+
+.hits li[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 16px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 23px;
+}
+
+.title b {
+  font-weight: inherit;
+}
+
+.title > span {
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 21px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.hits mark {
+  background: none;
+  color: var(--blue);
+}
+
+.none {
+  padding: 28px 20px 32px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 23px;
+}
+
+@media (max-width: 639px) {
+  .dialog {
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .box {
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+}

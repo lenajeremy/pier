@@ -1,0 +1,177 @@
+.block {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0b0e16;
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.body {
+  position: relative;
+}
+
+.body pre {
+  padding: 14px 56px 14px 16px;
+  overflow-x: auto;
+  font-size: 13.5px;
+  line-height: 23px;
+  color: var(--text);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  tab-size: 4;
+}
+
+.body[data-bare] pre {
+  padding-right: 16px;
+}
+
+.body pre:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--blue);
+  border-radius: 9px;
+}
+
+.body code {
+  font: inherit;
+}
+
+.line {
+  display: block;
+  min-height: 23px;
+}
+
+.line[data-printed] {
+  color: var(--muted);
+}
+
+.line[data-wraps] {
+  padding-left: 2ch;
+  text-indent: -2ch;
+  white-space: pre-wrap;
+}
+
+.note {
+  color: var(--dim);
+}
+
+/* Commands and calls, flags and keywords, texts, and the names and numbers
+ * that differ from one person to the next. The site's own four colours. */
+.line [data-is='call'] {
+  color: var(--blue);
+}
+
+.line [data-is='word'] {
+  color: var(--violet);
+}
+
+.line [data-is='text'],
+.line [data-is='done'] {
+  color: var(--teal);
+}
+
+.line [data-is='name'] {
+  color: var(--pink);
+}
+
+.line [data-is='mark'] {
+  color: var(--muted);
+}
+
+/* The button sits on the code's own colour, so long lines pass under it. */
+.copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  background: #0b0e16;
+  color: var(--dim);
+}
+
+.copy:hover {
+  background: #171c29;
+  color: var(--text);
+}
+
+.copy[data-done] {
+  color: var(--teal);
+}
+
+.tabs {
+  gap: 4px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs button {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.tabs button:hover {
+  color: var(--text);
+}
+
+.tabs button[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+@media (pointer: coarse) {
+  .tabs {
+    min-height: 48px;
+  }
+
+  .tabs button {
+    height: 40px;
+    padding: 0 14px;
+  }
+
+  .copy {
+    top: 3px;
+    right: 3px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Commands wrap on a phone, and what they do goes on the line below. */
+@media (max-width: 639px) {
+  .line[data-typed] {
+    padding-left: 2ch;
+    text-indent: -2ch;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .word {
+    display: inline-block;
+    text-indent: 0;
+  }
+
+  .line[data-typed] .gap {
+    display: none;
+  }
+
+  .line[data-typed] [data-beside] {
+    display: block;
+    text-indent: 0;
+  }
+}

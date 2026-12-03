@@ -1,0 +1,331 @@
+.p,
+.list,
+.steps,
+.table,
+.note,
+.links {
+  color: var(--copy);
+  text-wrap: pretty;
+}
+
+.p code,
+.list code,
+.table code,
+.note code,
+.links code {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 0.875em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.p code[data-long],
+.list code[data-long],
+.table code[data-long],
+.note code[data-long],
+.links code[data-long] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.p strong,
+.list strong,
+.table strong,
+.note strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.p a,
+.list a,
+.table a,
+.note a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: rgba(141, 178, 248, 0.55);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.p a:hover,
+.list a:hover,
+.table a:hover,
+.note a:hover,
+.links a:hover {
+  text-decoration-color: var(--blue);
+}
+
+.h2,
+.h3 {
+  scroll-margin-top: 96px;
+  color: var(--text);
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.h2 {
+  margin-top: 44px;
+  font-size: 25px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+
+.h3 {
+  margin-top: 20px;
+  font-size: 18px;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+}
+
+.h2 a:hover::after,
+.h3 a:hover::after {
+  content: ' #';
+  color: var(--faint);
+}
+
+.list {
+  display: grid;
+  gap: 10px;
+}
+
+.list > li {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding-left: 22px;
+}
+
+.list > li::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 11px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+/* A step's number is a tile from the board. */
+.steps {
+  display: grid;
+  gap: 32px;
+  margin: 8px 0;
+}
+
+.steps > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 18px;
+}
+
+.number {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 34px;
+  margin-top: -3px;
+  border-radius: 3px;
+  background: linear-gradient(var(--tile-top), var(--tile-mid) 50%, var(--tile-low) 50%, var(--tile-bottom));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 1px rgba(0, 0, 0, 0.7);
+  color: var(--flap-ink);
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1;
+  isolation: isolate;
+}
+
+/* The hinge passes behind the number. Across one this small it reads as
+   struck through. */
+.number::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(50% - 0.75px) 0 auto;
+  height: 1.5px;
+  background: #05070c;
+}
+
+.step {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.step > .p:first-child > strong:only-child {
+  font-size: 17px;
+  line-height: 28px;
+}
+
+.steps[data-short] {
+  gap: 18px;
+  margin: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 24px;
+  text-align: left;
+}
+
+.table th,
+.table td {
+  padding: 12px 20px 12px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.table tr > :last-child {
+  padding-right: 0;
+}
+
+.table thead th {
+  padding-top: 0;
+  padding-bottom: 10px;
+  border-bottom-color: var(--line);
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.table tbody th {
+  color: var(--text);
+}
+
+.table[data-columns='2'] thead th:first-child {
+  width: 36%;
+}
+
+.note {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 10px;
+  background: rgba(141, 178, 248, 0.08);
+  font-size: 16px;
+  line-height: 25px;
+}
+
+.note svg {
+  margin-top: 4px;
+  color: var(--blue);
+}
+
+.note[data-careful] {
+  background: rgba(240, 184, 92, 0.09);
+}
+
+.note[data-careful] svg {
+  color: var(--amber);
+}
+
+.links {
+  border-top: 1px solid var(--line-soft);
+}
+
+.links li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36% minmax(0, 1fr);
+  gap: 20px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 16px;
+  line-height: 25px;
+}
+
+.links a {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgba(141, 178, 248, 0.55);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+/* The whole row goes there. */
+.links a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+@media (max-width: 639px) {
+  .h2 {
+    margin-top: 32px;
+    font-size: 23px;
+    line-height: 30px;
+  }
+
+  .steps > li {
+    gap: 14px;
+  }
+
+  .table:not([data-tight]),
+  .table:not([data-tight]) tbody,
+  .table:not([data-tight]) tr,
+  .table:not([data-tight]) th,
+  .table:not([data-tight]) td {
+    display: block;
+  }
+
+  .table:not([data-tight]) thead {
+    display: none;
+  }
+
+  .table:not([data-tight]) tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .table:not([data-tight]) tr:first-child {
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .table:not([data-tight]) tbody th,
+  .table:not([data-tight]) tbody td {
+    padding: 0;
+    border: 0;
+  }
+
+  .table:not([data-tight]) tbody th {
+    font-weight: 500;
+  }
+
+  .table:not([data-tight]) tbody td {
+    margin-top: 4px;
+  }
+
+  .table:not([data-tight]) td[data-label] {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .table:not([data-tight]) td[data-label]::before {
+    content: attr(data-label);
+    color: var(--dim);
+  }
+
+  .table[data-tight] th,
+  .table[data-tight] td {
+    padding-right: 14px;
+  }
+
+  .table[data-tight] tr > :last-child {
+    padding-right: 0;
+  }
+
+  .links li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
