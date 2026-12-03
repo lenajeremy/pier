@@ -718,6 +718,14 @@ func addSwap(ctx context.Context) error {
 }
 
 func chownDB(data string) {
+	db := layout(data).db
+	handOver(data, db, db+"-wal", db+"-shm")
+}
+
+// handOver gives files that a command run with sudo may have made to the user
+// pierd runs as, which owns the data folder. Left to root, pierd couldn't
+// read them.
+func handOver(data string, files ...string) {
 	if os.Geteuid() != 0 {
 		return
 	}
@@ -725,8 +733,7 @@ func chownDB(data string) {
 	if uid == 0 && gid == 0 {
 		return
 	}
-	db := layout(data).db
-	for _, p := range []string{db, db + "-wal", db + "-shm"} {
+	for _, p := range files {
 		_ = os.Chown(p, uid, gid)
 	}
 }

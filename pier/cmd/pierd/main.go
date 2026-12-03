@@ -710,6 +710,7 @@ func keys(args []string) int {
 	}
 	os.MkdirAll(*data, 0o755)
 	path := layout(*data).keys
+	defer handOver(*data, path)
 	existing, _ := os.ReadFile(path)
 	line := bytes.TrimSpace(ssh.MarshalAuthorizedKey(key))
 	if bytes.Contains(existing, line) {
@@ -726,7 +727,10 @@ func keys(args []string) int {
 		line = append(line, ' ')
 		line = append(line, comment...)
 	}
-	f.Write(append(line, '\n'))
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		fmt.Fprintln(os.Stderr, "pierd:", err)
+		return 1
+	}
 	fmt.Printf("Added %s. It can push now.\n", ssh.FingerprintSHA256(key))
 	return 0
 }
@@ -735,7 +739,9 @@ func token(args []string) int {
 	fs := flag.NewFlagSet("token", flag.ExitOnError)
 	data := dataFlag(fs)
 	fs.Parse(args)
-	t, err := loadOrCreateToken(layout(*data).token)
+	path := layout(*data).token
+	t, err := loadOrCreateToken(path)
+	handOver(*data, path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "pierd:", err)
 		return 1
