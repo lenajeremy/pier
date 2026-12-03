@@ -419,9 +419,11 @@ func parseNarrationRow(line string, started time.Time) (logRow, string) {
 	msg := line
 	if len(line) >= 8 {
 		candidate := strings.TrimSpace(line[:8])
-		if candidate == "pier" || candidate == "build" || candidate == "deploy" || candidate == "alias" {
-			tag = candidate
-			msg = strings.TrimSpace(line[8:])
+		switch candidate {
+		case "pier", "build", "deploy", "alias":
+			tag, msg = candidate, strings.TrimSpace(line[8:])
+		case "app": // what an application that didn't start printed, with a stack trace's indents
+			tag, msg = candidate, strings.TrimRight(line[8:], " \t")
 		}
 	}
 	foundURL := ""
@@ -433,7 +435,8 @@ func parseNarrationRow(line string, started time.Time) (logRow, string) {
 
 // narrationTone colours a build log's tag column: pierd's own lines in
 // blue, the build in violet as it builds, the deploy in teal as it's
-// kept, and the address in pink as it goes live.
+// kept, and the address in pink as it goes live. What an application that
+// didn't start printed is in red.
 func narrationTone(tag string) string {
 	switch tag {
 	case "build":
@@ -442,6 +445,8 @@ func narrationTone(tag string) string {
 		return mint
 	case "alias":
 		return pink
+	case "app":
+		return coral
 	}
 	return blue
 }

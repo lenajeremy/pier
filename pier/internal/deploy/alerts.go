@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -91,6 +92,7 @@ func (d *Deployer) lastLines(dep store.Deployment) []string {
 		}
 		return nil
 	}
+	lines = slices.DeleteFunc(lines, func(l LogLine) bool { return l.Tag == "app" && stackFrame(l.Text) })
 	if len(lines) > alerts.MaxLines {
 		lines = lines[len(lines)-alerts.MaxLines:]
 	}
@@ -103,6 +105,14 @@ func (d *Deployer) lastLines(dep store.Deployment) []string {
 		}
 	}
 	return out
+}
+
+// stackFrame reports whether a line an application printed is blank or one
+// "at ..." line of a stack trace. They come after the error, and an alert has
+// room for a few lines: without this it would quote only them.
+func stackFrame(line string) bool {
+	line = strings.TrimSpace(line)
+	return line == "" || strings.HasPrefix(line, "at ")
 }
 
 func orWord(s, word string) string {

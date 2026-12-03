@@ -47,9 +47,10 @@ header=$(curl -fsS -D - -o /dev/null -H "Host: clock.$DOMAIN" "http://127.0.0.1:
 echo "$header" | grep -iq "^x-pier-deployment: $id$" || fail "proxy lost the deployment header"
 
 step "reject a crashing process and roll back across image builders"
-printf '\nCMD ["node","-e","process.exit(23)"]\n' >> Dockerfile
+printf '\nCMD ["node","-e","console.error(\\"no card reader\\");process.exit(23)"]\n' >> Dockerfile
 if "$PIER" deploy --prod > "$WORK/clock-crash.log" 2>&1; then fail "a crashing process became ready"; fi
 grep -q 'starting application' "$WORK/clock-crash.log" || { cat "$WORK/clock-crash.log"; fail "bad image did not reach the startup check"; }
+grep -q '^app     no card reader' "$WORK/clock-crash.log" || { cat "$WORK/clock-crash.log"; fail "the build log doesn't show what the crashed process printed"; }
 [[ $(fetch clock.$DOMAIN /time) == "Dockerfile preview 3210" ]] || fail "crashing process replaced the live version"
 "$PIER" rollback "$prod_id" >/dev/null
 [[ $(fetch clock.$DOMAIN /time) == "production "* ]] || fail "rollback did not restore the Railpack app"
@@ -71,6 +72,16 @@ docker restart -t 1 "$container" >/dev/null
 [[ $(docker port "$container" 3210/tcp) == "$binding" ]] || fail "container restart changed the binding"
 for _ in $(seq 40); do fetch "$preview" /time 2>/dev/null | grep -q "Dockerfile preview 3210" && break; sleep 0.25; done
 [[ $(fetch "$preview" /time) == "Dockerfile preview 3210" ]] || fail "container restart lost the preview"
+
+step "an application that's down gets a page, and its failed requests are counted"
+docker stop -t 1 "$container" >/dev/null
+code=$(curl -s -o "$WORK/down.html" -w '%{http_code}' -H 'Accept: text/html' -H "Host: $preview" "http://127.0.0.1:$HTTP_PORT/checkout")
+[[ $code == 502 ]] && grep -q "This site isn't answering" "$WORK/down.html" || fail "a stopped application answered $code without Pier's page"
+docker start "$container" >/dev/null
+for _ in $(seq 40); do fetch "$preview" /time 2>/dev/null | grep -q "Dockerfile preview 3210" && break; sleep 0.25; done
+[[ $(fetch "$preview" /time) == "Dockerfile preview 3210" ]] || fail "the application didn't come back"
+for _ in $(seq 20); do curl -fsS -b "$JAR" "$API/api/projects/clock/requests?status=502" | grep -q '"/checkout"' && break; sleep 0.25; done
+curl -fsS -b "$JAR" "$API/api/projects/clock/requests?status=502" | grep -q '"/checkout"' || fail "a request to a stopped application isn't in the request log"
 
 step "recover server addresses after a daemon restart"
 kill "$PIERD_PID"

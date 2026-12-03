@@ -23,7 +23,7 @@ The app was built and started, but it never answered. Check these in order:
 
 ### "application process is restarting"
 
-The app started and then crashed. The build log doesn't show what it printed, so find the error on your computer: run the same start command there, with the same variables.
+The app started and then crashed. The lines marked `app` above it are what it printed, and the error is among them.
 
 The usual reason is a variable that's missing on the server. `pier env` shows what's set, and for which environment.
 
@@ -63,9 +63,9 @@ sudo journalctl -u pierd -n 100 | grep -i certificate
 
 The address reaches Pier, but nothing has gone live at it. A new project has no production until you run `pier deploy --prod`, or push to its production branch.
 
-### It says 502 Bad Gateway
+### It says "This site isn't answering"
 
-Pier reached your app's container, but the app didn't answer. Most often it crashed on a request. Pier starts it again by itself, so the next visit may work. Look for the error:
+Your app has stopped, or it's still starting. Most often it crashed on a request. Pier starts it again by itself, and the page tries again every 10 seconds, so visitors come back without doing anything. Scripts and API calls get a 502 or a 503. Look for the error:
 
 ```sh
 pier logs --runtime

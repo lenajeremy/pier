@@ -128,7 +128,8 @@ func TestSleepingApplicationsGoToTheWaker(t *testing.T) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	h := cfg.Apps.HTTP.Servers["pier"].Routes[0].Handle[0]
+	handle := cfg.Apps.HTTP.Servers["pier"].Routes[0].Handle
+	h := handle[len(handle)-1] // the proxy comes last
 	if len(h.Upstreams) != 1 || h.Upstreams[0].Dial != "127.0.0.1:41234" {
 		t.Fatalf("upstreams = %+v", h.Upstreams)
 	}
@@ -171,10 +172,11 @@ func TestDuplicateHostsKeepTheFirstRoute(t *testing.T) {
 			continue
 		}
 		host := r.Match[0].Host[0]
-		if _, dup := dial[host]; dup || len(r.Handle[0].Upstreams) != 1 {
+		proxy := r.Handle[len(r.Handle)-1]
+		if _, dup := dial[host]; dup || len(proxy.Upstreams) != 1 {
 			t.Fatalf("%s has a second route, or one that isn't the first given: %+v", host, r)
 		}
-		dial[host] = r.Handle[0].Upstreams[0].Dial
+		dial[host] = proxy.Upstreams[0].Dial
 	}
 	want := map[string]string{"blog.new.com": "127.0.0.1:40001", "blog-c19e77.new.com": "127.0.0.1:40002", "docs.owner.example.org": "127.0.0.1:40003"}
 	if len(dial) != len(want) {
@@ -341,6 +343,81 @@ func TestNothingDeployedPage(t *testing.T) {
 	}
 	if code, kind, body := get(""); code != 404 || !strings.HasPrefix(kind, "text/plain") || body != notFoundText {
 		t.Fatalf("curl got %d %s %q", code, kind, body)
+	}
+}
+
+// An application that doesn't answer gets a page in a browser and one plain
+// line anywhere else, and the answer names its deployment, so the request log
+// counts it. An application's own errors and a static site's missing files
+// are left as they are.
+func TestUnavailablePage(t *testing.T) {
+	free := func() string {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		return ln.Addr().String()
+	}
+	own := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		io.WriteString(w, "the shop's own error")
+	}))
+	defer own.Close()
+	addr := free()
+	c := Caddy{Listen: []string{addr}, Storage: t.TempDir()}
+	if err := c.Apply(context.Background(), []Route{
+		{Host: "crashed.pier.localhost", DeploymentID: "c19e77", Upstream: free()},
+		{Host: "asleep.pier.localhost", DeploymentID: "a51ee9", Wake: free()},
+		{Host: "stopped.pier.localhost", DeploymentID: "570bbe", Unavailable: true},
+		{Host: "own.pier.localhost", DeploymentID: "0e404e", Upstream: strings.TrimPrefix(own.URL, "http://")},
+		{Host: "static.pier.localhost", DeploymentID: "57a71c", Root: t.TempDir()},
+		{Host: "dash.pier.localhost", Upstream: free()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Stop() })
+	get := func(host, accept string) (*http.Response, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", "http://"+addr+"/some/page", nil)
+		req.Host = host
+		req.Header.Set("Accept", accept)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp, string(b)
+	}
+	const browser = "text/html,application/xhtml+xml,*/*;q=0.8"
+	for _, tc := range []struct {
+		host, accept, deployment string
+		status                   int
+		body                     string
+	}{
+		{"crashed.pier.localhost", browser, "c19e77", 502, unavailablePage},
+		{"crashed.pier.localhost", "*/*", "c19e77", 502, unavailableText},
+		{"asleep.pier.localhost", browser, "a51ee9", 502, unavailablePage},
+		{"stopped.pier.localhost", browser, "570bbe", 503, unavailablePage},
+		{"stopped.pier.localhost", "application/json", "570bbe", 503, unavailableText},
+		{"own.pier.localhost", browser, "0e404e", 502, "the shop's own error"},
+		{"static.pier.localhost", browser, "57a71c", 404, ""},
+		{"dash.pier.localhost", browser, "", 502, unavailablePage},
+	} {
+		resp, body := get(tc.host, tc.accept)
+		if resp.StatusCode != tc.status || body != tc.body {
+			t.Errorf("%s for %s: %d with %d bytes, want %d with %d", tc.host, tc.accept, resp.StatusCode, len(body), tc.status, len(tc.body))
+		}
+		if got := resp.Header.Values("X-Pier-Deployment"); strings.Join(got, ",") != tc.deployment {
+			t.Errorf("%s: deployment %q, want %q", tc.host, got, tc.deployment)
+		}
+		if ours := tc.body == unavailablePage || tc.body == unavailableText; ours && (resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("Retry-After") == "") {
+			t.Errorf("%s: headers %v", tc.host, resp.Header)
+		}
+	}
+	if strings.Contains(unavailablePage, "{{") || !strings.Contains(unavailablePage, "This site isn't answering.") {
+		t.Fatal("the page's fonts or words are missing")
 	}
 }
 

@@ -268,6 +268,9 @@ func (s logSource) resolveDeployment(ctx context.Context, base string) (string, 
 			return d.ID, nil
 		}
 	}
+	if len(p.Deployments) > 0 && p.Deployments[0].Status == "failed" {
+		return "", fmt.Errorf("%s has no running server. Its newest deployment, %s, failed. What it printed is in its build log: pier logs %s --build", s.project, p.Deployments[0].ID, s.project)
+	}
 	return "", fmt.Errorf("%s has no running server deployment", s.project)
 }
 

@@ -3,7 +3,6 @@ package deploy
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -22,6 +21,10 @@ const wokenFor = 30 * time.Minute
 // application that failed to start. Without it, every visit to one that
 // crashes at boot would hold a request for a minute.
 const wakeRetry = time.Minute
+
+// wokenRetry is how long a visitor is told to wait when an application that
+// was just woken stops before it answers.
+const wokenRetry = 10 * time.Second
 
 // restful reports whether a sleeper's container may stop now. A superseded
 // deployment stops at once unless someone woke or restarted it, and then
@@ -124,10 +127,7 @@ func (d *Deployer) WakeHandler() http.Handler {
 		upstream, err := d.wake(r.Context(), id)
 		if err != nil {
 			d.Log.Warn("application didn't wake for a visit", "deployment", id, "err", err)
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.Header().Set("Retry-After", "60")
-			w.WriteHeader(http.StatusServiceUnavailable)
-			io.WriteString(w, "Application unavailable.\n")
+			router.Unavailable(w, r, http.StatusServiceUnavailable, int(wakeRetry.Seconds()))
 			return
 		}
 		proxy := &httputil.ReverseProxy{
@@ -142,9 +142,9 @@ func (d *Deployer) WakeHandler() http.Handler {
 				}
 			},
 			FlushInterval: -1,
-			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 				d.Log.Warn("woken application didn't answer", "deployment", id, "err", err)
-				w.WriteHeader(http.StatusBadGateway)
+				router.Unavailable(w, r, http.StatusBadGateway, int(wokenRetry.Seconds()))
 			},
 		}
 		proxy.ServeHTTP(w, r)

@@ -193,6 +193,63 @@ func TestSetProductionStartsAStoppedDeployment(t *testing.T) {
 }
 
 // One slow answer from Docker must not turn every application into a 503.
+// An application that doesn't start is removed, so what it printed goes into
+// the build log first, tagged as its own words.
+func TestBuildLogKeepsWhatAnApplicationPrinted(t *testing.T) {
+	s := newShop(t)
+	add := func(name, prints string) {
+		s.engine.Add(dockertest.Container{Name: name, Labels: s.d.Apps.Labels(), Crashes: true, Prints: prints})
+	}
+	add("pier-app-crash", "Error: DATABASE_URL is not set\n  \n    at start (/app/server.js:3:9)")
+	add("pier-app-quiet", "")
+	for name, want := range map[string][]LogLine{
+		"pier-app-crash": {
+			{Tag: "deploy", Text: "it didn't start; the end of what it printed:"},
+			{Tag: "app", Text: "Error: DATABASE_URL is not set"},
+			{Tag: "app", Text: "    at start (/app/server.js:3:9)"},
+		},
+		"pier-app-quiet": {{Tag: "deploy", Text: "it didn't start, and it printed nothing"}},
+		"pier-app-gone":  nil,
+	} {
+		var out strings.Builder
+		over, cancel := context.WithCancel(context.Background())
+		cancel() // the build ran out of time
+		s.d.sayOutput(over, name, &out)
+		var got []LogLine
+		for _, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
+			if line != "" {
+				got = append(got, parseLine(0, line))
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+}
+
+// An alert quotes a few lines of a failed build. They must hold the error an
+// application printed, not the stack trace under it.
+func TestAlertsQuoteTheErrorNotItsStack(t *testing.T) {
+	s := newShop(t)
+	s.d.Logs = t.TempDir()
+	f, err := s.d.createLog("c00001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &timedLog{w: f, start: time.Now()}
+	say(log, "app", "Error: DATABASE_URL is not set")
+	for i := range 30 {
+		say(log, "app", "    at step%d (/app/server.js:%d:1)", i, i)
+	}
+	say(log, "pier", "build failed after 4s: starting application")
+	f.Close()
+	got := s.d.lastLines(store.Deployment{ID: "c00001"})
+	want := []string{"app     Error: DATABASE_URL is not set", "pier    build failed after 4s: starting application"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("quoted %q, want %q", got, want)
+	}
+}
+
 func TestRoutesKeepEndpointsWhenDockerDoesNotAnswer(t *testing.T) {
 	ctx := context.Background()
 	s := newShop(t)

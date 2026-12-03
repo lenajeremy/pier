@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>This site isn't answering</title>
+<!-- Pier's router serves this page while a deployment's application doesn't
+     answer: it crashed, or it's still starting. Most people who see it are
+     somebody's visitors and have never heard of Pier. -->
+<style>
+{{STYLE}}
+.art { width: min(460px, 84vw); }
+.callout { left: 75.75%; top: 11.05%; }
+.help { max-width: 460px; grid-template-columns: 1fr; text-align: center; }
+.help p { text-wrap: balance; }
+</style>
+</head>
+<body>
+<header class="top">
+  <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true"><path d="M5 13A6 6 0 0 1 17 13Z" fill="#ECEEF4"/><path d="M2.5 16H19.5" stroke="#ECEEF4" stroke-width="1.8" stroke-linecap="round"/></svg>
+  <span>pier</span>
+</header>
+<main>
+  <figure class="art" role="img" aria-label="Three boxes on a deck, with the middle one missing">
+    <svg viewBox="-44 -134 384 152" fill="none" aria-hidden="true"><polygon points="288.0,14.0 330.0,-16.0 330.0,-28.0 288.0,2.0" fill="#090C13" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="-34.0,2.0 288.0,2.0 330.0,-28.0 8.0,-28.0" fill="#0E131D" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="-34.0,14.0 288.0,14.0 288.0,2.0 -34.0,2.0" fill="#0C1019" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="68.0,-6.0 94.9,-25.2 94.9,-89.2 68.0,-70.0" fill="#0B0E16" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="4.0,-70.0 68.0,-70.0 94.9,-89.2 30.9,-89.2" fill="#121826" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="4.0,-6.0 68.0,-6.0 68.0,-70.0 4.0,-70.0" fill="#161C2A" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon class="missing" points="166.0,-6.0 192.9,-25.2 192.9,-89.2 166.0,-70.0" fill="rgba(244,156,203,0.04)" stroke="#F49CCB" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/><polygon class="missing" points="102.0,-70.0 166.0,-70.0 192.9,-89.2 128.9,-89.2" fill="rgba(244,156,203,0.1)" stroke="#F49CCB" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/><polygon class="missing" points="102.0,-6.0 166.0,-6.0 166.0,-70.0 102.0,-70.0" fill="rgba(244,156,203,0.07)" stroke="#F49CCB" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="4 3"/><polygon points="264.0,-6.0 290.9,-25.2 290.9,-89.2 264.0,-70.0" fill="#0B0E16" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="200.0,-70.0 264.0,-70.0 290.9,-89.2 226.9,-89.2" fill="#121826" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><polygon points="200.0,-6.0 264.0,-6.0 264.0,-70.0 200.0,-70.0" fill="#161C2A" stroke="#4A5166" stroke-width="1" stroke-linejoin="round"/><path class="leader" d="M192.9 -89.2 L216.9 -117.2 L246.9 -117.2" stroke="#F49CCB" stroke-width="1" fill="none"/><circle class="leader" cx="192.9" cy="-89.2" r="3" fill="#F49CCB"/></svg>
+    <div class="callout" aria-hidden="true"><span class="what">This app</span><span>isn't answering</span></div>
+  </figure>
+  <div class="copy">
+    <h1>This site isn't answering.</h1>
+    <p class="lede"><span class="host" data-host>Its app</span> has stopped, or is still starting. This page tries again every 10 seconds.</p>
+  </div>
+  <div class="help">
+    <section>
+      <h2>Is this your app?</h2>
+      <p><code>pier logs --runtime</code> shows what it printed.</p>
+    </section>
+  </div>
+</main>
+<footer>Served by Pier</footer>
+<script>
+// The page names the address that was asked for, read from the browser as on
+// the 404 page, and asks for it again until the application answers.
+(function () {
+  var host = (location.host || '').toLowerCase();
+  if (host) document.querySelector('[data-host]').textContent = host;
+  setInterval(function () {
+    if (document.visibilityState !== 'visible') return;
+    // Going to the address again never sends a form twice, as a reload could.
+    // With a #fragment it would only scroll, so that one reloads.
+    if (location.hash) location.reload();
+    else location.replace(location.href);
+  }, 10000);
+})();
+</script>
+</body>
+</html>

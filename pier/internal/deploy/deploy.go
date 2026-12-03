@@ -553,6 +553,7 @@ func (d *Deployer) build(ctx context.Context, dep store.Deployment, src Source, 
 		}
 		say(out, "deploy", "starting the process and checking HTTP readiness")
 		if err := d.Apps.StartWithOptions(ctx, name, env, opts); err != nil {
+			d.sayOutput(ctx, name, out)
 			return res, fmt.Errorf("starting application: %w", err)
 		}
 		res.server = true
@@ -617,6 +618,37 @@ func (d *Deployer) build(ctx context.Context, dep store.Deployment, src Source, 
 		return res, fmt.Errorf("keeping the output: %w", err)
 	}
 	return res, nil
+}
+
+// startOutput is how many of its last lines an application that doesn't
+// start gets in the build log: enough for a stack trace.
+const startOutput = 60
+
+// sayOutput copies what an application printed into the build log. One that
+// doesn't start is removed with its container, so the reason it gave would be
+// gone with it.
+func (d *Deployer) sayOutput(ctx context.Context, name string, out io.Writer) {
+	// The build may have run out of time, and the output is wanted then too.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	lines, err := d.Apps.LastOutput(ctx, name, startOutput)
+	if errors.Is(err, apphost.ErrNotFound) {
+		return // the container was never made, and the error says why
+	}
+	if err != nil {
+		say(out, "deploy", "it didn't start, and what it printed can't be read: %s", err)
+		return
+	}
+	if len(lines) == 0 {
+		say(out, "deploy", "it didn't start, and it printed nothing")
+		return
+	}
+	say(out, "deploy", "it didn't start; the end of what it printed:")
+	for _, l := range lines {
+		if strings.TrimSpace(l.Text) != "" {
+			say(out, "app", "%s", l.Text)
+		}
+	}
 }
 
 // extract writes the commit's files (and nothing from .git) into dir.

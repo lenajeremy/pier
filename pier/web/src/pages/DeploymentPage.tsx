@@ -364,7 +364,7 @@ function Sections({ project, d }: { project: string; d: Deployment }) {
 }
 
 function isError(l: LogLine) {
-  return (l.tag === 'build' || l.tag === 'pier') && /\b(error|ERR!|failed|fatal)\b/i.test(l.text) && !/\b0 errors?\b/i.test(l.text)
+  return (l.tag === 'build' || l.tag === 'app' || l.tag === 'pier') && /\b(error|ERR!|failed|fatal)\b/i.test(l.text) && !/\b0 errors?\b/i.test(l.text)
 }
 
 function Log({ lines, following }: { lines: LogLine[]; following: boolean }) {
@@ -381,7 +381,8 @@ function Log({ lines, following }: { lines: LogLine[]; following: boolean }) {
       {lines.map((l, i) => (
         <div key={i} className={'line' + (isError(l) ? ' error' : '')}>
           <span className="time">{(l.ms / 1000).toFixed(2)}</span>
-          <span className={'tag ' + l.tag}>{l.tag}</span>
+          {/* .app is the dashboard's own frame, so the app's lines wear the build's colour. */}
+          <span className={'tag ' + (l.tag === 'app' ? 'build' : l.tag)}>{l.tag}</span>
           <span className={'text' + (l.text.startsWith('$ ') ? ' cmd' : '')}>{l.text}</span>
         </div>
       ))}

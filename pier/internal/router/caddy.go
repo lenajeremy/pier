@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -115,7 +116,7 @@ func (c Caddy) Config(routes []Route) ([]byte, error) {
 			h = map[string]any{"handler": "static_response", "status_code": 308,
 				"headers": map[string][]string{"Location": {r.Redirect + "{http.request.uri}"}}}
 		} else if r.Unavailable {
-			h = map[string]any{"handler": "static_response", "status_code": 503, "body": "Application unavailable.\n", "headers": map[string][]string{"X-Pier-Deployment": {r.DeploymentID}}}
+			h = map[string]any{"handler": "error", "status_code": 503} // answered by whenUnavailable
 		} else if r.Wake != "" {
 			// The waker starts the application, answers this request
 			// through it, and moves the address back to it.
@@ -133,6 +134,9 @@ func (c Caddy) Config(routes []Route) ([]byte, error) {
 		handle := []any{h}
 		if c.Traces != nil && c.Traces() && r.DeploymentID != "" && r.Redirect == "" && !r.Unavailable && (r.Upstream != "" || r.Wake != "") {
 			handle = []any{map[string]any{"handler": "tracing", "span": "{http.request.method} {http.request.uri.path}"}, h}
+		}
+		if r.DeploymentID != "" && r.Redirect == "" && (r.Upstream != "" || r.Wake != "" || r.Unavailable) {
+			handle = append([]any{map[string]any{"handler": "vars", deploymentVar: r.DeploymentID}}, handle...)
 		}
 		if c.Events != "" && r.DeploymentID != "" && r.Redirect == "" {
 			handle = []any{map[string]any{"handler": "subroute", "routes": []any{
@@ -171,7 +175,7 @@ func (c Caddy) Config(routes []Route) ([]byte, error) {
 		}},
 	})
 
-	server := map[string]any{"listen": c.Listen, "routes": handlers}
+	server := map[string]any{"listen": c.Listen, "routes": handlers, "errors": map[string]any{"routes": whenUnavailable()}}
 	if !c.HTTPS {
 		server["automatic_https"] = map[string]any{"disable": true}
 	}
@@ -207,6 +211,48 @@ func (c Caddy) Config(routes []Route) ([]byte, error) {
 		}}
 	}
 	return json.MarshalIndent(cfg, "", "  ")
+}
+
+// deploymentVar is the Caddy variable that holds the deployment a request
+// went to, for when its application can't name itself.
+const deploymentVar = "pier_deployment"
+
+// whenUnavailable answers for an application that doesn't: it crashed, it's
+// still starting, or its container is stopped. Caddy's own answer is an empty
+// page. The deployment is named as on any other answer, or the request log
+// would leave these out, and an application that's down would look like one
+// nobody visits. An error that an application answers with itself never
+// comes here, and neither does a file that isn't there.
+func whenUnavailable() []any {
+	status := map[string][]string{"{http.error.status_code}": {"502", "503", "504"}}
+	answer := func(kind, body string) []any {
+		return []any{map[string]any{
+			"handler":     "static_response",
+			"status_code": "{http.error.status_code}",
+			"headers": map[string][]string{
+				"Content-Type": {kind}, "Cache-Control": {"no-store"}, "Retry-After": {strconv.Itoa(retryAfter)},
+			},
+			"body": body,
+		}}
+	}
+	return []any{
+		map[string]any{
+			"match": []any{map[string]any{"vars": status, "not": []any{map[string]any{"vars": map[string][]string{deploymentVar: {""}}}}}},
+			"handle": []any{map[string]any{"handler": "headers", "response": map[string]any{
+				"set": map[string][]string{"X-Pier-Deployment": {"{http.vars." + deploymentVar + "}"}},
+			}}},
+		},
+		map[string]any{
+			"match":    []any{map[string]any{"vars": status, "header": map[string][]string{"Accept": {"*text/html*"}}}},
+			"handle":   answer("text/html; charset=utf-8", unavailablePage),
+			"terminal": true,
+		},
+		map[string]any{
+			"match":    []any{map[string]any{"vars": status}},
+			"handle":   answer("text/plain; charset=utf-8", unavailableText),
+			"terminal": true,
+		},
+	}
 }
 
 // siteHandler serves a deployment's files with clean URLs: /about finds

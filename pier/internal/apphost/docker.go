@@ -585,6 +585,28 @@ func (h *Host) Logs(ctx context.Context, name string, tail int, since string) ([
 	return parseContainerLogs(raw, tty), nil
 }
 
+// LastOutput is the end of what an application printed since its process
+// last started, for saying why it stopped. Docker starts a crashed one again,
+// and each start would repeat the same error. When the newest start hasn't
+// printed anything yet, it's the end of everything the container printed.
+func (h *Host) LastOutput(ctx context.Context, name string, tail int) ([]LogLine, error) {
+	c, err := h.engine(ctx)
+	if err != nil {
+		return nil, err
+	}
+	app, err := h.owned(ctx, c, name)
+	if err != nil {
+		return nil, err
+	}
+	if app.State != nil && app.State.StartedAt != "" {
+		lines, err := h.Logs(ctx, name, tail, app.State.StartedAt)
+		if err != nil || len(lines) > 0 {
+			return lines, err
+		}
+	}
+	return h.Logs(ctx, name, tail, "")
+}
+
 // parseContainerLogs decodes Docker's multiplexed log stream (or raw TTY stream)
 // into structured lines with optional RFC3339 timestamps stripped into At.
 func parseContainerLogs(raw []byte, tty bool) []LogLine {

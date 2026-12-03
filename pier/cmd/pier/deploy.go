@@ -172,7 +172,7 @@ func colourLine(s string) string {
 	if len(s) < 8 {
 		return s
 	}
-	rgb := map[string]string{"pier": "188;174;248", "build": "98;216;198", "deploy": "244;156;203", "alias": "244;156;203"}[strings.TrimSpace(s[:8])]
+	rgb := map[string]string{"pier": "188;174;248", "build": "98;216;198", "app": "98;216;198", "deploy": "244;156;203", "alias": "244;156;203"}[strings.TrimSpace(s[:8])]
 	if rgb == "" {
 		return s
 	}

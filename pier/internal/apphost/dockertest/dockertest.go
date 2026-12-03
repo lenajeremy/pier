@@ -5,6 +5,7 @@
 package dockertest
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -30,6 +31,7 @@ type Container struct {
 	Running bool
 	Policy  string // the restart policy it was created with
 	Crashes bool   // its process exits as soon as it's started
+	Prints  string // what its process has written to stderr
 }
 
 type app struct {
@@ -211,6 +213,17 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.Policy = string(cfg.RestartPolicy.Name)
 		e.calls = append(e.calls, "update "+a.Name+" "+a.Policy)
 		reply(w, container.UpdateResponse{})
+	case "GET logs":
+		// One frame of Docker's log stream, each line with its time.
+		var body []byte
+		for _, line := range strings.Split(a.Prints, "\n") {
+			if line != "" {
+				body = append(body, "2026-12-03T12:00:00.000000000Z "+line+"\n"...)
+			}
+		}
+		header := []byte{2, 0, 0, 0, 0, 0, 0, 0}
+		binary.BigEndian.PutUint32(header[4:], uint32(len(body)))
+		w.Write(append(header, body...))
 	default:
 		fail(w, http.StatusNotImplemented, "dockertest doesn't answer "+r.Method+" "+path)
 	}

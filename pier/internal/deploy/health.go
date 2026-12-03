@@ -248,10 +248,13 @@ func (d *Deployer) failed(ctx context.Context, app store.ProductionApp, st *heal
 	}
 	// Its own output says why, so the alert quotes it before the restart.
 	var lines []string
-	if logs, err := d.Apps.Logs(ctx, app.Name, alerts.MaxLines, ""); err == nil {
+	if logs, err := d.Apps.Logs(ctx, app.Name, startOutput, ""); err == nil {
 		for _, l := range logs {
-			lines = append(lines, fmt.Sprintf("%-7s %s", l.Stream, l.Text))
+			if !stackFrame(l.Text) {
+				lines = append(lines, fmt.Sprintf("%-7s %s", l.Stream, l.Text))
+			}
 		}
+		lines = lines[max(0, len(lines)-alerts.MaxLines):]
 	}
 	st.State = store.Restarting
 	if err := d.Store.SaveHealth(context.WithoutCancel(ctx), st.Health); err != nil {
