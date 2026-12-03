@@ -106,11 +106,11 @@ func main() {
 	}
 }
 
-// staticHandler serves the built site. Hashed files under /assets/ never
-// change, so they're cached for a year; everything else is revalidated.
 // installers is where the install scripts live, on the main branch.
 const installers = "https://raw.githubusercontent.com/lenajeremy/pier/main/pier/install/"
 
+// staticHandler serves the built site. Hashed files under /assets/ never
+// change, so they're cached for a year; everything else is revalidated.
 func staticHandler(site fs.FS) http.Handler {
 	files := http.FileServerFS(site)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
