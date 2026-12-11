@@ -25,8 +25,16 @@ the project's Settings tab. Output is plain when it isn't a terminal.
     pier deployments          # newest first
     pier logs --runtime --once
     pier logs --build --once
+    pier logs --status errors --since 1h --once
+    pier restart              # restart production without rebuilding
     pier rollback             # production back to the one before; --undo undoes it
     pier promote ID           # production to a ready deployment
+
+When a server app fails to start, its last printed lines are added to the
+end of its build log (tagged app), so pier logs --build --once shows why it
+crashed even when nothing is running. While a live app is down, browsers see
+an unavailable page that retries every 10 seconds and other callers get 502
+or 503; those requests still show up in logs and error counts.
 
 ## Variables
 
@@ -124,11 +132,12 @@ kept 90 days.
 
 ## Traces, metrics and app logs
 
-When the server's owner turns them on (Server in the dashboard), every
-deploy gets the standard OpenTelemetry variables, so any OpenTelemetry SDK
-sends with no setup: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS
-(the token), OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf, OTEL_SERVICE_NAME
-(the project) and OTEL_RESOURCE_ATTRIBUTES (the environment). For Node:
+When the server's owner turns them on (Server in the dashboard), pierd runs
+Tempo, Loki, Prometheus and Grafana together, and every deploy gets the
+standard OpenTelemetry variables so any OpenTelemetry SDK sends with no
+setup: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS (the token),
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf, OTEL_SERVICE_NAME (the project)
+and OTEL_RESOURCE_ATTRIBUTES (the environment). For Node:
 
     // otel.js, run with: node --require ./otel.js server.js
     const { NodeSDK } = require("@opentelemetry/sdk-node")
@@ -138,7 +147,22 @@ sends with no setup: OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS
 Pier starts a trace for every request to a server app and passes it on in
 the traceparent header, so the app's spans join it. What an app prints is
 kept as its logs; a JSON line with trace_id (or traceId, trace) is linked to
-that trace, and level is read from level or severity. Kept 14 days.
+that trace, and level is read from level or severity. Everything is kept 14
+days.
+
+In Analytics, Traces draws a service map from spans, Metrics queries
+Prometheus (PromQL), Dashboards builds PromQL/LogQL panels, and Grafana is
+served at /grafana/ on the dashboard's address (signed in with your Pier
+session, with data sources already wired per project).
+
+## Alerts
+
+Built-in alerts (failed deploys, failing health checks, database downtime,
+failed backups and failed jobs, plus recovery) go to email, Slack, Discord
+or a signed webhook set up under Alerts in the dashboard. With traces and
+metrics on, a project's Analytics -> Alerts adds alert rules on any PromQL
+or LogQL query (over or under a threshold for a chosen number of minutes,
+on production, previews or both).
 
 ## Jobs
 

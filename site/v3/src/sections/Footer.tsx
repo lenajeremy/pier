@@ -13,6 +13,7 @@ const cols = [
       ['GitHub', 'https://github.com/lenajeremy/pier'],
       ['Releases', 'https://github.com/lenajeremy/pier/releases'],
       ['Issues', 'https://github.com/lenajeremy/pier/issues'],
+      ['MIT licence', 'https://github.com/lenajeremy/pier/blob/main/LICENSE'],
     ],
   },
 ]

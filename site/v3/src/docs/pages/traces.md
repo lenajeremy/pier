@@ -60,7 +60,7 @@ In Python, add what those commands install to your `requirements.txt` too, so th
 
 ## Read a trace
 
-Open **Analytics**, then **Traces**. Each dot is a request, and higher means slower. Click one.
+Open **Analytics**, then **Traces**. Above the chart, the service map shows how your app's services, databases and external calls connect; clicking a box filters the traces to it. Below it, each dot is a request, and higher means slower. Click one.
 
 The bars show what happened and when. A long bar is where the time went. Many short bars in a row, all the same, usually mean the app asks the database once per item when it could ask once.
 

@@ -28,7 +28,7 @@ pier logs --runtime     # what the app prints
 pier logs --build       # the latest build
 ```
 
-Press **Space** to pause and **Esc** to leave.
+Press **Space** to pause and **Esc** to leave. If a server app fails to start during a deploy, its last printed lines are added to the end of the build log, tagged `app`.
 
 ## Find something
 

@@ -5,7 +5,7 @@ description: Pier builds and runs your apps on a server you own. This page expla
 
 Pier turns a Linux server into a place to deploy apps. You push code or run one command. Pier builds it, starts it, and gives it an address with HTTPS.
 
-It does the job of a hosting service such as Vercel or Railway, on one machine that you control. There are no seats or usage to pay for, only the server.
+It does the job of a hosting service such as Vercel or Railway, on one machine that you control. Pier is open source under the [MIT licence](https://github.com/lenajeremy/pier/blob/main/LICENSE), with no seats or usage to pay for, only the server.
 
 :::links
 - [Deploy your first app](/docs/quickstart/) From an empty server to a live page, in about 15 minutes.
