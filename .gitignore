@@ -26,3 +26,4 @@ design/
 pier/internal/web/dist/*
 !pier/internal/web/dist/.gitkeep
 .pier
+screenshots/
