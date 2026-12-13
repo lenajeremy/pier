@@ -17,7 +17,7 @@ export function Data() {
           status="ready"
           ink={INK.teal}
           title="Postgres"
-          text="A Postgres 18 server for each project, on a network only its apps can reach. Production and previews get a database each, backed up every night."
+          text="A Postgres 18 server with pgvector for each project, on a network only its apps can reach. Production and previews get a database each, backed up every night."
         >
           <dl className={s.facts}>
             <div>

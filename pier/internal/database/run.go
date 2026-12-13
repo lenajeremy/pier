@@ -48,6 +48,7 @@ func (m *Manager) check(ctx context.Context) {
 	for _, d := range all {
 		m.keepUp(ctx, d)
 		m.upgrade(ctx, d.Project)
+		m.upgradeImage(ctx, d)
 		dbs, err := m.Store.ProjectDatabases(ctx, d.Project)
 		if err != nil {
 			continue
@@ -249,4 +250,76 @@ func (m *Manager) upgrade(ctx context.Context, project string) {
 		return
 	}
 	m.Store.SetSetting(ctx, key, "")
+}
+
+const imageUpgradeBackoff = 15 * time.Minute
+
+func (m *Manager) backoffImage(project string) {
+	m.mu.Lock()
+	if m.imageRetry == nil {
+		m.imageRetry = map[string]time.Time{}
+	}
+	m.imageRetry[project] = m.now().Add(imageUpgradeBackoff)
+	m.mu.Unlock()
+}
+
+// upgradeImage moves a server created on legacyImage (postgres:18-alpine)
+// onto the current same-major Image (pgvector/pgvector:pg18), keeping its
+// volume and data. It pulls the new image before stopping the running
+// container, and rolls back to legacyImage if the new container won't start.
+func (m *Manager) upgradeImage(ctx context.Context, d store.Database) {
+	target := m.image()
+	if d.Image != legacyImage || target == d.Image || major(d.Image) != major(target) {
+		return
+	}
+	m.mu.Lock()
+	waitUntil := m.imageRetry[d.Project]
+	m.mu.Unlock()
+	if m.now().Before(waitUntil) {
+		return
+	}
+	st, err := m.Host.PostgresState(ctx, d.Project)
+	if err != nil || st.State != "running" {
+		return
+	}
+	pullCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	err = m.Host.PullImage(pullCtx, target)
+	cancel()
+	if err != nil {
+		m.Log.Warn("pull postgres image for upgrade", "project", d.Project, "image", target, "err", err)
+		m.backoffImage(d.Project)
+		return
+	}
+	err = m.withLock(d.Project, func() error {
+		cur, err := m.Store.Database(ctx, d.Project)
+		if err != nil || cur.Image != legacyImage {
+			return err
+		}
+		swapCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+		defer cancel()
+		next := cur
+		next.Image = target
+		if err := m.recreate(swapCtx, next); err != nil {
+			m.Log.Warn("postgres image upgrade failed, rolling back", "project", d.Project, "image", target, "err", err)
+			rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Minute)
+			rerr := m.recreate(rbCtx, cur)
+			rbCancel()
+			if rerr != nil {
+				m.Log.Error("postgres image rollback failed", "project", d.Project, "image", cur.Image, "err", rerr)
+			}
+			return err
+		}
+		if err := m.Store.SetDatabaseImage(swapCtx, cur.Project, target); err != nil {
+			return err
+		}
+		m.Store.RecordEvent(swapCtx, cur.Project, "Upgraded Postgres image", fmt.Sprintf("Switched to %s (adds pgvector).", target), "", "")
+		return nil
+	})
+	if err != nil {
+		m.backoffImage(d.Project)
+		return
+	}
+	m.mu.Lock()
+	delete(m.imageRetry, d.Project)
+	m.mu.Unlock()
 }

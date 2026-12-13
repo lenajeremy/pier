@@ -16,6 +16,21 @@ import (
 	"pier/internal/store"
 )
 
+func TestMajorVersion(t *testing.T) {
+	cases := map[string]string{
+		"postgres:18-alpine":                 "18",
+		"pgvector/pgvector:pg18":             "18",
+		"pgvector/pgvector:pg18-trixie":      "18",
+		"pgvector/pgvector:0.8.1-pg18-trixie": "18",
+		"pgvector/pgvector:pg17-bookworm":    "17",
+	}
+	for image, want := range cases {
+		if got := major(image); got != want {
+			t.Errorf("major(%q) = %q, want %q", image, got, want)
+		}
+	}
+}
+
 func TestSettingsFollowTheMemoryLimit(t *testing.T) {
 	get := func(mb int, name string) string {
 		for _, s := range apphost.PostgresSettings(mb) {
@@ -218,11 +233,23 @@ func TestPostgresLifecycle(t *testing.T) {
 	if out, err := app(prod, `CREATE TABLE orders (id serial PRIMARY KEY, note text); INSERT INTO orders(note) VALUES ('first')`); err != nil {
 		t.Fatal(out)
 	}
+	// pgvector is installed and trusted, so non-superuser app roles can enable
+	// it, build indexes and query embeddings directly.
+	if out, err := app(prod, `CREATE EXTENSION vector; CREATE TABLE embeddings (id serial PRIMARY KEY, v vector(3)); INSERT INTO embeddings(v) VALUES ('[1,2,3]'), ('[4,5,6]'); CREATE INDEX ON embeddings USING hnsw (v vector_l2_ops)`); err != nil {
+		t.Fatalf("pgvector setup: %s (%v)", out, err)
+	}
+	if out, err := app(prod, `SELECT id FROM embeddings ORDER BY v <-> '[1,2,2]' LIMIT 1`); err != nil || out != "1" {
+		t.Fatalf("pgvector query: %q %v", out, err)
+	}
 	// The dashboard reads it through pierd's loopback port; no name is
 	// production's.
 	tables, err := m.Tables(ctx, project, "")
-	if err != nil || len(tables) != 1 || tables[0].Name != "orders" || tables[0].Rows != 1 {
+	if err != nil || len(tables) != 2 || tables[0].Name != "embeddings" || tables[1].Name != "orders" || tables[1].Rows != 1 {
 		t.Fatalf("tables %+v %v", tables, err)
+	}
+	vpage, err := m.Rows(ctx, project, "production", "public", "embeddings", "id", false, "", 0, 50)
+	if err != nil || len(vpage.Rows) != 2 || vpage.Columns[1].Type != "vector" || *vpage.Rows[0][1] != "[1,2,3]" {
+		t.Fatalf("vector rows %+v %v", vpage, err)
 	}
 	page, err := m.Rows(ctx, project, "production", "public", "orders", "note", true, "", 0, 50)
 	if err != nil || len(page.Rows) != 1 || *page.Rows[0][1] != "first" || page.Columns[0].Type != "int4" || len(page.Key) != 1 {
@@ -347,6 +374,9 @@ func TestPostgresLifecycle(t *testing.T) {
 	if out, err := app(prod, `SELECT string_agg(note, ',') FROM orders`); err != nil || out != "first" {
 		t.Fatalf("after restoring: %q %v", out, err)
 	}
+	if out, err := app(prod, `SELECT id FROM embeddings ORDER BY v <-> '[1,2,2]' LIMIT 1`); err != nil || out != "1" {
+		t.Fatalf("pgvector after restoring: %q %v", out, err)
+	}
 	if out, _ := app(prod, `SELECT count(*) FROM pg_tables WHERE tablename = 'later'`); out != "0" {
 		t.Fatal("a table made after the backup survived the restore")
 	}
@@ -400,5 +430,71 @@ func TestPostgresLifecycle(t *testing.T) {
 	}
 	if _, err := os.Stat(m.BackupPath(list[0])); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestUpgradeLegacyImageToPgvector verifies an existing postgres:18-alpine
+// server upgrades in place to pgvector/pgvector:pg18, keeping its data and
+// gaining CREATE EXTENSION vector for non-superuser roles: PIER_TEST_DOCKER=1.
+func TestUpgradeLegacyImageToPgvector(t *testing.T) {
+	if os.Getenv("PIER_TEST_DOCKER") == "" {
+		t.Skip("set PIER_TEST_DOCKER=1 to run Postgres in Docker")
+	}
+	ctx := context.Background()
+	host := apphost.New(t.TempDir())
+	m, st, _ := newManager(t, host)
+	m.Image = legacyImage
+	project := "legacy"
+	if err := st.CreateProject(ctx, store.Project{Name: project}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { host.RemovePostgres(context.Background(), project, true) })
+
+	if err := m.Create(ctx, project, 128, "Ada"); err != nil {
+		t.Fatal("create legacy:", err)
+	}
+	env, network, err := m.For(ctx, project, store.TargetProduction)
+	prod := vars(t, env, err)["DATABASE_URL"]
+	app := func(sql string) (string, error) {
+		out, err := exec.Command("docker", "run", "--rm", "--network", network, legacyImage, "psql", prod, "-Atqc", sql).CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+	if out, err := app(`CREATE TABLE notes (id serial PRIMARY KEY, body text); INSERT INTO notes(body) VALUES ('kept')`); err != nil {
+		t.Fatal(out)
+	}
+	if _, err := app(`CREATE EXTENSION vector`); err == nil {
+		t.Fatal("legacy alpine image unexpectedly shipped pgvector")
+	}
+
+	// A failed pull leaves the running server untouched and backs off.
+	d, err := st.Database(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Image = "pgvector/pgvector:pg18-does-not-exist-test"
+	m.upgradeImage(ctx, d)
+	if after, _ := st.Database(ctx, project); after.Image != legacyImage {
+		t.Fatalf("failed upgrade changed image to %q", after.Image)
+	}
+	if out, err := app(`SELECT body FROM notes`); err != nil || out != "kept" {
+		t.Fatalf("after failed pull: %q %v", out, err)
+	}
+
+	// Clear backoff and upgrade to the real pgvector image.
+	m.mu.Lock()
+	delete(m.imageRetry, project)
+	m.mu.Unlock()
+	m.Image = Image
+	m.upgradeImage(ctx, d)
+
+	after, err := st.Database(ctx, project)
+	if err != nil || after.Image != Image {
+		t.Fatalf("upgraded database record %+v %v", after, err)
+	}
+	if out, err := app(`SELECT body FROM notes`); err != nil || out != "kept" {
+		t.Fatalf("data after image upgrade: %q %v", out, err)
+	}
+	if out, err := app(`CREATE EXTENSION vector; SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector`); err != nil || out != "1" {
+		t.Fatalf("pgvector after upgrade: %q %v", out, err)
 	}
 }

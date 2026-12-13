@@ -36,8 +36,13 @@ import (
 	"pier/internal/store"
 )
 
-// Image is the Postgres release new databases run.
-const Image = "postgres:18-alpine"
+// Image is the Postgres release new databases run. It ships pgvector on top
+// of official Postgres 18.
+const Image = "pgvector/pgvector:pg18"
+
+// legacyImage is what Pier ran before switching to pgvector. Existing
+// servers still on it are moved onto Image in place, keeping their data.
+const legacyImage = "postgres:18-alpine"
 
 // DefaultMemoryMB is a new database's memory limit.
 const DefaultMemoryMB = 256
@@ -102,10 +107,11 @@ type Manager struct {
 	// Now is the time; tests move it on. Nil is time.Now.
 	Now func() time.Time
 
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
-	down  map[string]int // project -> checks in a row its server didn't answer
-	open  map[string]bool
+	mu         sync.Mutex
+	locks      map[string]*sync.Mutex
+	down       map[string]int // project -> checks in a row its server didn't answer
+	open       map[string]bool
+	imageRetry map[string]time.Time // project -> earliest retry after a failed image upgrade
 }
 
 // ErrNone means the project has no database.
@@ -245,11 +251,27 @@ func choices() string {
 	return strings.Join(s[:len(s)-1], ", ") + " or " + s[len(s)-1]
 }
 
-// major is the Postgres release in an image's tag: "18" in postgres:18-alpine.
+// major is the Postgres release in an image's tag: "18" in
+// postgres:18-alpine, pgvector/pgvector:pg18, or
+// pgvector/pgvector:0.8.1-pg18-trixie.
 func major(image string) string {
 	_, tag, _ := strings.Cut(image, ":")
+	for _, part := range strings.Split(tag, "-") {
+		if v, ok := strings.CutPrefix(part, "pg"); ok && v != "" && digitsOnly(v) {
+			return v
+		}
+	}
 	v, _, _ := strings.Cut(tag, "-")
 	return v
+}
+
+func digitsOnly(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // makeDatabase makes a role that can log in and a database it owns, which

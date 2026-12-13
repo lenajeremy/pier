@@ -31,7 +31,7 @@ const DatabaseHost = "postgres"
 // PostgresSpec is one project's Postgres server.
 type PostgresSpec struct {
 	Project  string
-	Image    string   // postgres:18-alpine
+	Image    string   // pgvector/pgvector:pg18
 	MemoryMB int      // the container's limit; the server's settings are sized from it
 	Password string   // the postgres superuser's, used only the first time the volume starts
 	Settings []string // name=value, passed to postgres as -c flags
@@ -91,6 +91,15 @@ func (h *Host) ensureProjectNetwork(ctx context.Context, c *client.Client, proje
 	return nil
 }
 
+// PullImage downloads an image unless it's already here.
+func (h *Host) PullImage(ctx context.Context, image string) error {
+	c, err := h.engine(ctx)
+	if err != nil {
+		return err
+	}
+	return h.pullImage(ctx, c, image)
+}
+
 // pullImage fetches an image unless it's already here.
 func (h *Host) pullImage(ctx context.Context, c *client.Client, image string) error {
 	if _, err := c.ImageInspect(ctx, image); err == nil {
@@ -127,8 +136,10 @@ func (h *Host) StartPostgres(ctx context.Context, spec PostgresSpec) error {
 		if res.Container.State != nil && (res.Container.State.Running || res.Container.State.Restarting) {
 			return nil
 		}
-		_, err = c.ContainerStart(ctx, res.Container.ID, client.ContainerStartOptions{})
-		return err
+		if _, err = c.ContainerStart(ctx, res.Container.ID, client.ContainerStartOptions{}); err != nil {
+			return err
+		}
+		return h.trustVector(ctx, name)
 	}
 	if !errdefs.IsNotFound(err) {
 		return err
@@ -168,8 +179,8 @@ func (h *Host) StartPostgres(ctx context.Context, spec PostgresSpec) error {
 		ExposedPorts: network.PortSet{pgPort: {}},
 		Env: []string{
 			"POSTGRES_PASSWORD=" + spec.Password,
-			// The builtin C.UTF-8 locale sorts the same on every machine and
-			// needs no locale files, which Alpine doesn't have.
+			// The builtin C.UTF-8 locale sorts the same across images and OS
+			// upgrades, so switching images never breaks indexes.
 			"POSTGRES_INITDB_ARGS=--locale-provider=builtin --builtin-locale=C.UTF-8 --encoding=UTF8",
 		},
 		Healthcheck: &container.HealthConfig{
@@ -199,8 +210,26 @@ func (h *Host) StartPostgres(ctx context.Context, spec PostgresSpec) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.ContainerStart(ctx, created.ID, client.ContainerStartOptions{})
-	return err
+	if _, err := c.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+		return err
+	}
+	return h.trustVector(ctx, name)
+}
+
+// trustVector marks pgvector's vector.control as trusted inside the container
+// so each database's non-superuser owner can run CREATE EXTENSION vector and
+// pg_restore --role can restore dumps that use it. Upstream leaves trusted
+// unset only for Postgres 11/12 compatibility.
+func (h *Host) trustVector(ctx context.Context, name string) error {
+	const script = `for f in /usr/share/postgresql/*/extension/vector.control /usr/local/share/postgresql/extension/vector.control; do [ -f "$f" ] || continue; grep -q '^trusted' "$f" || printf '\ntrusted = true\n' >> "$f"; done`
+	code, stderr, err := h.Exec(ctx, name, []string{"sh", "-c", script}, nil, io.Discard)
+	if err != nil {
+		return fmt.Errorf("enable pgvector for app roles: %w", err)
+	}
+	if code != 0 {
+		return fmt.Errorf("enable pgvector for app roles: %s", stderr)
+	}
+	return nil
 }
 
 // PostgresAddress is where pierd reaches a project's server: a port on

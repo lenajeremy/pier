@@ -79,6 +79,16 @@ Run them when the app starts, before it begins to listen. Each deploy then bring
 
 Use the same idea with your own migration tool. Don't run migrations in the build. The database can't be reached from there.
 
+## Extensions and pgvector
+
+Postgres 18 comes with `pgvector` installed, along with Postgres's standard extensions. Enable it from a migration or in **Query**:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+App roles own their databases and can enable `vector` and other trusted extensions without superuser access. Backups and restores preserve them.
+
 ## Use it from your computer
 
 Open a tunnel, and your own tools can connect:

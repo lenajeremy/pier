@@ -64,6 +64,8 @@ from the project's own apps. From your computer:
 Node: new pg.Pool({ connectionString: process.env.DATABASE_URL })
 Python: psycopg.connect(os.environ["DATABASE_URL"])
 Prisma, Drizzle and the rest read DATABASE_URL as they are.
+Postgres 18 ships with pgvector; app roles can run CREATE EXTENSION IF NOT
+EXISTS vector directly.
 
 ## File storage
 

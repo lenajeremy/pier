@@ -151,6 +151,18 @@ func (s *Store) SetDatabaseMemory(ctx context.Context, project string, mb int) e
 	return nil
 }
 
+// SetDatabaseImage updates the Postgres image recorded for a project.
+func (s *Store) SetDatabaseImage(ctx context.Context, project, image string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE databases SET image = ? WHERE project = ?`, image, project)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // DeleteDatabase forgets a project's server, its databases and its external URLs.
 // Its backups stay listed while the project does.
 func (s *Store) DeleteDatabase(ctx context.Context, project string) error {
