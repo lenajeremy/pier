@@ -47,10 +47,11 @@ type Engine struct {
 	// something, which is how Pier checks that an application is ready.
 	Probed func(name string)
 
-	mu    sync.Mutex
-	apps  map[string]*app
-	down  bool
-	calls []string
+	mu           sync.Mutex
+	apps         map[string]*app
+	down         bool
+	calls        []string
+	stopTimeouts map[string]string
 }
 
 // Start serves an empty engine on a unix socket and points DOCKER_HOST at it
@@ -68,7 +69,7 @@ func Start(t testing.TB) *Engine {
 		os.RemoveAll(dir)
 		t.Fatal(err)
 	}
-	e := &Engine{apps: map[string]*app{}}
+	e := &Engine{apps: map[string]*app{}, stopTimeouts: map[string]string{}}
 	srv := &http.Server{Handler: e}
 	go srv.Serve(ln)
 	t.Cleanup(func() {
@@ -156,6 +157,13 @@ func (e *Engine) Policy(name string) string {
 	return e.apps[name].Policy
 }
 
+// StopTimeout is the ?t= query parameter sent on the last stop call for name.
+func (e *Engine) StopTimeout(name string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.stopTimeouts[name]
+}
+
 // Calls lists what changed containers so far, like "stop pier-app-1".
 func (e *Engine) Calls() []string {
 	e.mu.Lock()
@@ -201,6 +209,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "POST start":
 		e.change(w, a, "start", !a.Running, !a.Crashes)
 	case "POST stop":
+		e.stopTimeouts[a.Name] = r.URL.Query().Get("t")
 		e.change(w, a, "stop", a.Running, false)
 	case "POST restart":
 		e.change(w, a, "restart", true, !a.Crashes)

@@ -397,7 +397,10 @@ func (h *Host) Stop(ctx context.Context, name string) error {
 	if app.State != nil && !app.State.Running && !app.State.Restarting {
 		return nil
 	}
-	_, err = c.ContainerStop(ctx, app.ID, client.ContainerStopOptions{})
+	// Kill immediately (0s grace) so old processes and any open sessions or
+	// WebSockets end right away once a new deployment takes over.
+	timeout := 0
+	_, err = c.ContainerStop(ctx, app.ID, client.ContainerStopOptions{Timeout: &timeout})
 	return err
 }
 

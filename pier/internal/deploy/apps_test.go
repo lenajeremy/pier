@@ -114,11 +114,15 @@ func TestStopSupersededKeepsWhatServes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Production, where a rollback would go, and the branch's newest stay.
-	s.running("a00003", "a00004", "b00002")
-	for _, id := range []string{"a00001", "a00002", "b00001"} {
+	// Only live production and the branch's newest preview stay running;
+	// every older production deploy (including a00003) is killed immediately.
+	s.running("a00004", "b00002")
+	for _, id := range []string{"a00001", "a00002", "a00003", "b00001"} {
 		if got := s.engine.Policy("pier-app-" + id); got != "unless-stopped" {
 			t.Errorf("%s would start again at the next reboot: restart policy %q", id, got)
+		}
+		if got := s.engine.StopTimeout("pier-app-" + id); got != "0" {
+			t.Errorf("%s stop timeout = %q, want 0", id, got)
 		}
 	}
 	if r := s.route("shop.pier.localhost"); r.Upstream != s.addr["a00004"] || r.Unavailable {
@@ -184,12 +188,32 @@ func TestSetProductionStartsAStoppedDeployment(t *testing.T) {
 		t.Fatalf("production moved to %s, which doesn't run", got)
 	}
 
-	// What the move left superseded stops afterwards: a00001 serves, a00000
-	// is where a rollback would go, and a00003 is the branch's newest.
+	// Everything the move replaced stops immediately: only a00001 serves.
 	if err := s.d.StopSuperseded(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
-	s.running("a00001", "a00003")
+	s.running("a00001")
+}
+
+// A new production deployment kills the previous one immediately, even if it
+// was just restarted or woken.
+func TestStopSupersededNowKillsReplacedImmediately(t *testing.T) {
+	ctx := context.Background()
+	s := newShop(t)
+	s.asleep(30 * time.Minute)
+	up := dockertest.Container{Running: true}
+	s.built("a00001", "main", store.TargetProduction, 1, up)
+	s.point(store.KindProduction, "shop.pier.localhost", "a00001")
+	if err := s.d.Restart(ctx, "a00001", "pier-app-a00001"); err != nil {
+		t.Fatal(err)
+	}
+	s.built("a00002", "main", store.TargetProduction, 2, up)
+	s.point(store.KindProduction, "shop.pier.localhost", "a00002")
+	s.d.StopSupersededNow(ctx, "shop")
+	s.running("a00002")
+	if got := s.engine.StopTimeout("pier-app-a00001"); got != "0" {
+		t.Fatalf("replaced container stop timeout = %q, want 0", got)
+	}
 }
 
 // One slow answer from Docker must not turn every application into a 503.

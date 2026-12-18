@@ -71,7 +71,7 @@ blog-c19e77.pier.example.com          one deployment, forever
 
 A failed build changes nothing: the address keeps serving what it served.
 
-A server app's container keeps running while production, a custom domain, or a rollback needs it. A preview's container sleeps after 30 minutes without a visit, and an older deployment's sleeps once nothing serves it. The next visit to any of their addresses starts it again: that visit waits as long as the app takes to boot, up to a minute. Change the idle time with `PIER_SLEEP_AFTER=2h` (or `pierd serve -sleep-after 2h`), or keep previews awake with `0`.
+A server app's container keeps running only while it actively serves production. As soon as a new deployment replaces it (or production moves on a rollback or promote), the old container is killed immediately (ending its process and any open sessions/WebSockets) while its Docker image stays on disk so a rollback or a visit can start it again without rebuilding. A preview's container sleeps after 30 minutes without a visit. The next visit to any stopped deployment's address starts it again: that visit waits as long as the app takes to boot, up to a minute. Change the idle time with `PIER_SLEEP_AFTER=2h` (or `pierd serve -sleep-after 2h`), or keep previews awake with `0`.
 
 ## Monorepos
 

@@ -38,6 +38,9 @@ func TestStopAndResume(t *testing.T) {
 	if err := h.Stop(ctx, "pier-app-old"); err != nil {
 		t.Fatal(err)
 	}
+	if got := engine.StopTimeout("pier-app-old"); got != "0" {
+		t.Fatalf("stop timeout = %q, want 0 for immediate kill", got)
+	}
 	stopped := []string{"update pier-app-old unless-stopped", "stop pier-app-old"}
 	calls(stopped...)
 	for _, name := range []string{"pier-app-old", "pier-app-gone"} {

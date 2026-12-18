@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Thirty pushes must not leave thirty processes: only what an address serves,
-// what a rollback needs at once, and the newest of each branch stay running.
+// Thirty pushes must not leave thirty processes: only live production and the
+// newest active preview of each branch stay running.
 func TestIdleAppsAreTheSupersededOnes(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
@@ -67,10 +67,11 @@ func TestIdleAppsAreTheSupersededOnes(t *testing.T) {
 	add("d00001", "docs", "main", TargetProduction, Ready, 1)
 	point(KindProduction, "docs.localhost", "docs", "d00001")
 
-	// a00004 serves and a00003 is where a rollback would go.
-	idle("shop", "app-a00001", "app-a00002", "app-b00001", "app-c00001")
+	// Only a00004 serves production; every older production deploy (including
+	// a00003) and replaced preview is idle immediately.
+	idle("shop", "app-a00001", "app-a00002", "app-a00003", "app-b00001", "app-c00001")
 	idle("docs")
-	idle("", "app-a00001", "app-a00002", "app-b00001", "app-c00001")
+	idle("", "app-a00001", "app-a00002", "app-a00003", "app-b00001", "app-c00001")
 
 	// What may sleep: the superseded at once, and the previews that only a
 	// branch's address or their own serves once nobody visits them.
@@ -95,29 +96,33 @@ func TestIdleAppsAreTheSupersededOnes(t *testing.T) {
 			t.Fatalf("sleepers in %q = %v, want %v", project, got, want)
 		}
 	}
-	sleepers("shop", "app-a00001 superseded", "app-a00002 superseded", "app-b00001 superseded", "app-b00002 preview", "app-c00001 superseded", "app-c00002 preview")
+	sleepers("shop", "app-a00001 superseded", "app-a00002 superseded", "app-a00003 superseded", "app-b00001 superseded", "app-b00002 preview", "app-c00001 superseded", "app-c00002 preview")
 	sleepers("docs")
-	// A preview production was promoted to is production's.
+	// Promoting a preview makes it production's, superseding the previous
+	// production deployment immediately.
 	add("d00002", "docs", "try", TargetPreview, Ready, 2)
 	point(KindProduction, "docs.localhost", "docs", "d00002")
-	sleepers("docs")
+	sleepers("docs", "app-d00001 superseded")
+	// Replacing a promoted preview with a new production deploy supersedes the
+	// promoted preview immediately too (via keep_history).
+	add("d00003", "docs", "main", TargetProduction, Ready, 3)
+	point(KindProduction, "docs.localhost", "docs", "d00003")
+	sleepers("docs", "app-d00001 superseded", "app-d00002 superseded")
 
-	// Rolled back to a00002: it serves, a00004 is where undo goes, and
-	// a00001 is where the next rollback would go.
+	// Rolled back to a00002: only a00002 serves production; a00004 (where undo
+	// goes), a00001, a00003 and any held-back build are all superseded right away.
 	point(KindProduction, "shop.localhost", "shop", "a00002")
 	if err := s.SetRolledBack(ctx, "shop", "a00004"); err != nil {
 		t.Fatal(err)
 	}
-	idle("shop", "app-a00003", "app-b00001", "app-c00001")
+	idle("shop", "app-a00001", "app-a00003", "app-a00004", "app-b00001", "app-c00001")
 
-	// A build held back by the rollback is the newest of its branch, so it
-	// waits running, and the one production was rolled back from stays too.
 	add("a00005", "shop", "main", TargetProduction, Ready, 7)
-	idle("shop", "app-a00003", "app-b00001", "app-c00001")
+	idle("shop", "app-a00001", "app-a00003", "app-a00004", "app-a00005", "app-b00001", "app-c00001")
 	if err := s.SetRolledBack(ctx, "shop", ""); err != nil {
 		t.Fatal(err)
 	}
-	idle("shop", "app-a00003", "app-a00004", "app-b00001", "app-c00001")
+	idle("shop", "app-a00001", "app-a00003", "app-a00004", "app-a00005", "app-b00001", "app-c00001")
 }
 
 func TestAppResourcesSurviveInterruptedBuildAndPreviewCleanup(t *testing.T) {

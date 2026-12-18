@@ -78,7 +78,7 @@ func TestPreviewsSleepUntilTheNextVisit(t *testing.T) {
 	}
 
 	s.sweep()
-	s.running("a00001", "c00001", "d00001")
+	s.running("c00001", "d00001")
 	r := s.route("feat--shop.pier.localhost")
 	if r.Wake != s.d.Waker || r.Upstream != "" || r.Unavailable {
 		t.Fatalf("a sleeping preview's address = %+v, want the waker", r)
@@ -91,7 +91,7 @@ func TestPreviewsSleepUntilTheNextVisit(t *testing.T) {
 	if code != 200 || body != "hello from pier-app-b00001" {
 		t.Fatalf("waking visit = %d %q", code, body)
 	}
-	s.running("a00001", "b00001", "c00001", "d00001")
+	s.running("b00001", "c00001", "d00001")
 	if r := s.route("feat--shop.pier.localhost"); r.Upstream != s.addr["b00001"] || r.Wake != "" {
 		t.Fatalf("the woken preview's address = %+v, want its container", r)
 	}
@@ -99,13 +99,13 @@ func TestPreviewsSleepUntilTheNextVisit(t *testing.T) {
 	// Waking counts as a visit, so the next sweep leaves it up, until it has
 	// gone a whole idle time without one.
 	s.sweep()
-	s.running("a00001", "b00001", "c00001", "d00001")
+	s.running("b00001", "c00001", "d00001")
 	s.d.wakeMu.Lock()
 	s.d.woken["b00001"] = time.Now().Add(-31 * time.Minute)
 	s.d.wakeMu.Unlock()
 	visited["c00001"] = time.Now().Add(-31 * time.Minute)
 	s.sweep()
-	s.running("a00001", "d00001")
+	s.running("d00001")
 }
 
 // Without an idle time, previews stay awake as they used to, but a
@@ -123,18 +123,18 @@ func TestSleepAfterZeroKeepsPreviewsAwake(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.sweep()
-	s.running("a00002", "a00003", "b00001")
+	s.running("a00003", "b00001")
 
 	if code, body := visit("a00001", "shop-a00001.pier.localhost"); code != 200 || !strings.Contains(body, "a00001") {
 		t.Fatalf("visit to a superseded deployment = %d %q", code, body)
 	}
 	s.sweep()
-	s.running("a00001", "a00002", "a00003", "b00001")
+	s.running("a00001", "a00003", "b00001")
 	s.d.wakeMu.Lock()
 	s.d.woken["a00001"] = time.Now().Add(-wokenFor)
 	s.d.wakeMu.Unlock()
 	s.sweep()
-	s.running("a00002", "a00003", "b00001")
+	s.running("a00003", "b00001")
 }
 
 // Restarting a deployment by hand keeps it up, like a visit, instead of
@@ -148,12 +148,12 @@ func TestRestartKeepsASleepingDeploymentUp(t *testing.T) {
 	}
 	s.point(store.KindProduction, "shop.pier.localhost", "a00003")
 	s.sweep()
-	s.running("a00002", "a00003")
+	s.running("a00003")
 	if err := s.d.Restart(ctx, "a00001", "pier-app-a00001"); err != nil {
 		t.Fatal(err)
 	}
 	s.sweep()
-	s.running("a00001", "a00002", "a00003")
+	s.running("a00001", "a00003")
 }
 
 // An application that won't start answers its visitors at once for a

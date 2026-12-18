@@ -463,8 +463,9 @@ func (d *Deployer) run(ctx context.Context, project string, src Source, out io.W
 	}
 	say(out, "alias", "%s", d.URL(dep.Host(d.Domain)))
 	say(out, "pier", "%s ready in %s", src.Target, seconds(time.Since(start)))
-	// Only now that the new deployment serves is the one it replaced stopped.
-	d.StopSupersededLater(project)
+	// Kill every superseded container right away, now that the new deployment
+	// serves, while keeping its image and files on disk.
+	d.StopSupersededNow(ctx, project)
 	return nil
 }
 
@@ -1069,9 +1070,30 @@ func (d *Deployer) stopIfIdle(ctx context.Context, project, name string) (bool, 
 	return true, nil
 }
 
-// StopSupersededLater stops superseded applications in the background. A
-// container can take ten seconds to exit, and nobody waiting for a deploy or
-// a rollback should wait for that too.
+// StopSupersededNow kills every superseded container of project immediately,
+// clearing any earlier wake/restart grace so replaced processes and their
+// active sessions end right away. Errors are logged and retried by RetryStops
+// rather than failing an already-live deploy or rollback.
+func (d *Deployer) StopSupersededNow(ctx context.Context, project string) {
+	if d.Apps == nil {
+		return
+	}
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if sleepers, err := d.Store.Sleepers(stopCtx, project); err == nil {
+		for _, z := range sleepers {
+			if z.Superseded {
+				d.slept(z.Deployment)
+			}
+		}
+	}
+	if err := d.StopSuperseded(stopCtx, project); err != nil {
+		d.Log.Warn("superseded applications not stopped yet; pierd will retry", "err", err)
+	}
+}
+
+// StopSupersededLater stops superseded applications in the background at
+// startup so pierd doesn't wait on Docker before serving.
 func (d *Deployer) StopSupersededLater(project string) {
 	if d.Apps == nil {
 		return

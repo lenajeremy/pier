@@ -92,13 +92,14 @@ func TestRollbackToAStoppedServerDeployment(t *testing.T) {
 	if got := serving(); got != "a00001" {
 		t.Fatalf("production serves %s", got)
 	}
-	// a00001 serves and a00003 is where undo goes, so a00002 stops, after
-	// the answer was sent.
-	want := []string{"pier-app-a00001", "pier-app-a00003"}
-	for deadline := time.Now().Add(5 * time.Second); !slices.Equal(engine.Running(), want); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("running containers = %v, want %v", engine.Running(), want)
-		}
+	// Only a00001 serves now; a00002 and a00003 are killed immediately before
+	// rollback returns, with 0s grace.
+	want := []string{"pier-app-a00001"}
+	if got := engine.Running(); !slices.Equal(got, want) {
+		t.Fatalf("running containers = %v, want %v", got, want)
+	}
+	if got := engine.StopTimeout("pier-app-a00003"); got != "0" {
+		t.Fatalf("a00003 stop timeout = %q, want 0", got)
 	}
 
 	body := rollback("a00000", 409)
