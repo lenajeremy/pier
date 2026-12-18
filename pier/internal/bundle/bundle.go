@@ -148,6 +148,21 @@ func unpack(archive, dir string, github bool) error {
 	var links []string
 	var files int
 	var total int64
+	// The service's umask keeps its files from other users, but an image is
+	// built with the modes these have, and its process may be another user.
+	made := map[string]bool{}
+	mkdir := func(target string) error {
+		if err := root.MkdirAll(target, 0o755); err != nil {
+			return err
+		}
+		for d := target; d != "." && !made[d]; d = filepath.Dir(d) {
+			if err := root.Chmod(d, 0o755); err != nil {
+				return err
+			}
+			made[d] = true
+		}
+		return nil
+	}
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -184,7 +199,7 @@ func unpack(archive, dir string, github bool) error {
 		target := filepath.FromSlash(name)
 		switch {
 		case h.Typeflag == tar.TypeDir:
-			if err := root.MkdirAll(target, 0o755); err != nil {
+			if err := mkdir(target); err != nil {
 				return err
 			}
 		case h.Typeflag == tar.TypeReg:
@@ -194,14 +209,18 @@ func unpack(archive, dir string, github bool) error {
 			if total += h.Size; total > MaxBytes {
 				return fmt.Errorf("the upload unpacks to more than %d GB", MaxBytes>>30)
 			}
-			if err := root.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err := mkdir(filepath.Dir(target)); err != nil {
 				return err
 			}
-			out, err := root.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fs.FileMode(h.Mode)&0o755|0o644)
+			mode := fs.FileMode(h.Mode)&0o755 | 0o644
+			out, err := root.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 			if err != nil {
 				return err
 			}
 			_, err = io.CopyN(out, tr, h.Size)
+			if cerr := out.Chmod(mode); err == nil {
+				err = cerr
+			}
 			out.Close()
 			if err != nil {
 				return err
@@ -213,7 +232,7 @@ func unpack(archive, dir string, github bool) error {
 			if !linkInside(name, h.Linkname) {
 				return fmt.Errorf("%w: %s links outside the repository", ErrUnsafe, h.Name)
 			}
-			if err := root.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			if err := mkdir(filepath.Dir(target)); err != nil {
 				return err
 			}
 			if err := root.Symlink(filepath.FromSlash(h.Linkname), target); err != nil {

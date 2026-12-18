@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -112,5 +113,25 @@ func TestUntarStillRejectsEveryLink(t *testing.T) {
 	}
 	if body, err := os.ReadFile(filepath.Join(dir, "index.html")); err != nil || string(body) != "home" {
 		t.Fatalf("index.html reads %q, %v", body, err)
+	}
+}
+
+// pierd's service runs with a umask that keeps its files to itself. An
+// image built from a source must not inherit it: its process can be a user
+// who then couldn't read its own code.
+func TestUntarKeepsFilesReadableByAnImagesUser(t *testing.T) {
+	defer syscall.Umask(syscall.Umask(0o077))
+	dir := t.TempDir()
+	if err := Untar(archive(t, entry{name: "app/src/server.js", body: "x"}, entry{name: "app/public/"}), dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]os.FileMode{"app": 0o755, "app/src": 0o755, "app/public": 0o755, "app/src/server.js": 0o644} {
+		fi, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s is %o, want %o", name, fi.Mode().Perm(), want)
+		}
 	}
 }

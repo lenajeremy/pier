@@ -657,7 +657,9 @@ func (d *Deployer) extract(ctx context.Context, project, commit, dir string) err
 		return fmt.Errorf("invalid commit %q", commit)
 	}
 	archive := exec.CommandContext(ctx, "git", "--git-dir", d.RepoPath(project), "archive", "--format=tar", commit)
-	untar := exec.CommandContext(ctx, "tar", "-x", "-C", dir)
+	// -p keeps the modes git gives, not the service's umask: an image's
+	// process may be another user, who has to read these files.
+	untar := exec.CommandContext(ctx, "tar", "-xp", "-C", dir)
 	pipe, err := archive.StdoutPipe()
 	if err != nil {
 		return err
