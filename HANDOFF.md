@@ -354,7 +354,6 @@ The brief's backend order:
 
 **Known gaps:**
 - The board doesn't show the tiles or the single Visit yet. Update the frames when convenient.
-- The board doesn't have v0.14.0's screens either: the Rename and Delete dialogs, and the Database tab with SQLite.
 - A failed build's preview box shows a generic error; showing the first error line from the log would be better.
 - Static uploads serve dotfiles such as `.gitignore`.
 - Values with newlines work in builds, but the dashboard's single-line field can't enter them; an "Import .env" (G1 shows the button) would help.
