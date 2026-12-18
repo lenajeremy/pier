@@ -35,7 +35,9 @@ type API struct {
 	healthMu       sync.Mutex
 	healthAt       time.Time
 	healthSnapshot map[string]any
+	cleanupMu      sync.Mutex
 	cacheSize      cacheMeter
+	dockerDisk     dockerDiskMeter
 	// folders keeps folder listings, by repository and commit.
 	folders        folderCache
 	SiteListener   string // local site listener for TLS handshakes with the requested SNI

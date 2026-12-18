@@ -26,7 +26,7 @@ const items = [
   },
   {
     q: 'What happens to old deployments?',
-    a: "They stay on disk with their own URL, which is what makes rollbacks instant. When you want the space back, the Server page clears previews older than 30 days that nothing points at. It never touches production's history.",
+    a: "Their containers stop right away when replaced, while their images and files stay on disk so rollbacks work without rebuilding. When you want the space back, the Server page removes inactive previews, old production deployments (keeping live production and the latest 3 per project), and Docker build cache.",
   },
   {
     q: 'Do sleeping apps use any memory?',

@@ -194,6 +194,23 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if r.Method == http.MethodDelete && len(parts) == 2 && parts[0] == "images" {
+		e.calls = append(e.calls, "rmi "+parts[1]+" force="+r.URL.Query().Get("force"))
+		reply(w, []any{})
+		return
+	}
+	if r.Method == http.MethodDelete && len(parts) == 2 && parts[0] == "containers" {
+		a := e.find(parts[1])
+		if a == nil {
+			fail(w, http.StatusNotFound, "No such container: "+parts[1])
+			return
+		}
+		a.server.Close()
+		delete(e.apps, a.Name)
+		e.calls = append(e.calls, "remove "+a.Name)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if len(parts) != 3 || parts[0] != "containers" {
 		fail(w, http.StatusNotImplemented, "dockertest doesn't answer "+r.Method+" "+path)
 		return

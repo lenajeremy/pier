@@ -950,23 +950,26 @@ func (d *Deployer) KeepSynced(ctx context.Context, every time.Duration) {
 }
 
 // CleanupApps retries partial Docker cleanup using durable ownership records.
+// One failing container or image does not stop the rest from being removed.
 func (d *Deployer) CleanupApps(ctx context.Context) error {
 	names, err := d.Store.UnusedApps(ctx)
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, name := range names {
 		if d.Apps == nil {
 			return errors.New("application runtime is unavailable")
 		}
 		if err := d.Apps.Remove(ctx, name); err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+			continue
 		}
 		if err := d.Store.ForgetApp(ctx, name); err != nil {
-			return err
+			errs = append(errs, fmt.Errorf("forget %s: %w", name, err))
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // StopSuperseded puts to sleep the containers that nothing needs running,

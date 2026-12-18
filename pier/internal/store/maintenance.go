@@ -6,22 +6,85 @@ import (
 	"time"
 )
 
+// KeepProductionHistory is how many recent ready production (or promoted)
+// deployments each project keeps when cleaning up old deployments.
+const KeepProductionHistory = 3
+
+// cleanupGrace keeps brand-new unreplaced previews and recent failed build logs
+// around for a day before offering them for cleanup.
+const cleanupGrace = 24 * time.Hour
+
 // QueuePreviewCleanup first removes routing eligibility and records a durable
 // filesystem job. A restart can finish a partially removed archive or tree.
-const disposable = `target='preview' AND status IN ('ready','failed') AND keep_history=0 AND created_at<? AND NOT EXISTS(SELECT 1 FROM aliases WHERE deployment_id=deployments.id) AND NOT EXISTS(SELECT 1 FROM projects WHERE rolled_back_from=deployments.id)`
+// Replaced previews are eligible immediately; unreplaced previews with no
+// branch alias and failed previews become eligible after cleanupGrace.
+const disposablePreview = `target='preview' AND keep_history=0
+	AND NOT EXISTS(SELECT 1 FROM aliases WHERE deployment_id=deployments.id)
+	AND NOT EXISTS(SELECT 1 FROM projects WHERE rolled_back_from=deployments.id)
+	AND ((status='ready' AND (
+		created_at<?
+		OR EXISTS(SELECT 1 FROM deployments n WHERE n.project=deployments.project AND n.branch=deployments.branch
+			AND n.status='ready' AND (n.created_at>deployments.created_at OR (n.created_at=deployments.created_at AND n.id>deployments.id)))
+	)) OR (status='failed' AND created_at<?))`
+
+// disposableProduction matches old production or previously promoted
+// deployments beyond the latest KeepProductionHistory ready ones per project,
+// plus failed production builds older than cleanupGrace. Active aliases and
+// rolled_back_from are always protected.
+const disposableProduction = `(target='production' OR keep_history=1)
+	AND NOT EXISTS(SELECT 1 FROM aliases WHERE deployment_id=deployments.id)
+	AND NOT EXISTS(SELECT 1 FROM projects WHERE rolled_back_from=deployments.id)
+	AND ((status='ready' AND id NOT IN (
+		SELECT r.id FROM deployments r
+		WHERE r.project=deployments.project AND (r.target='production' OR r.keep_history=1) AND r.status='ready'
+		ORDER BY r.created_at DESC, r.id DESC
+		LIMIT ?
+	)) OR (status='failed' AND created_at<?))`
 
 func (s *Store) CleanupCount(ctx context.Context) (int, error) {
+	cutoff := time.Now().Add(-cleanupGrace).UnixMilli()
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM deployments WHERE `+disposable+`)+(SELECT count(*) FROM cleanup_files)`, time.Now().Add(-30*24*time.Hour).UnixMilli()).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM deployments WHERE `+disposablePreview+`)+(SELECT count(*) FROM cleanup_files)`, cutoff, cutoff).Scan(&n)
 	return n, err
 }
+
 func (s *Store) QueuePreviewCleanup(ctx context.Context) error {
+	cutoff := time.Now().Add(-cleanupGrace).UnixMilli()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT INTO cleanup_files(id) SELECT id FROM deployments WHERE `+disposable, time.Now().Add(-30*24*time.Hour).UnixMilli()); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO cleanup_files(id) SELECT id FROM deployments WHERE `+disposablePreview, cutoff, cutoff); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM deployments WHERE id IN (SELECT id FROM cleanup_files)`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// OldDeploymentCount reports how many superseded production deployments (beyond
+// KeepProductionHistory per project) and old failed production builds can be
+// removed to free Docker images and disk space.
+func (s *Store) OldDeploymentCount(ctx context.Context) (int, error) {
+	cutoff := time.Now().Add(-cleanupGrace).UnixMilli()
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM deployments WHERE `+disposableProduction, KeepProductionHistory, cutoff).Scan(&n)
+	return n, err
+}
+
+// QueueDeploymentCleanup queues superseded production deployments (keeping the
+// live alias, rolled_back_from, and the newest KeepProductionHistory ready
+// deployments per project) for container, image, and file removal.
+func (s *Store) QueueDeploymentCleanup(ctx context.Context) error {
+	cutoff := time.Now().Add(-cleanupGrace).UnixMilli()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO cleanup_files(id) SELECT id FROM deployments WHERE `+disposableProduction, KeepProductionHistory, cutoff); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM deployments WHERE id IN (SELECT id FROM cleanup_files)`); err != nil {

@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"pier/internal/build"
 	"pier/internal/deploy"
+	"pier/internal/router"
 	"pier/internal/store"
 )
 
@@ -238,5 +243,197 @@ func TestMeasureCacheStopsTheContainerItGaveUpOn(t *testing.T) {
 	asked, _ := os.ReadFile(calls)
 	if !strings.Contains(string(asked), "run --name pier-build-cache-size ") || !strings.Contains(string(asked), "rm -f pier-build-cache-size\n") {
 		t.Fatalf("docker was asked:\n%s", asked)
+	}
+}
+
+func newCleanupTestAPI(t *testing.T, dockerBuilds bool) (*API, string) {
+	t.Helper()
+	root := t.TempDir()
+	st, err := store.Open(filepath.Join(root, "pier.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	caddy := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+	}))
+	t.Cleanup(caddy.Close)
+	dep := &deploy.Deployer{
+		Store:       st,
+		Deployments: filepath.Join(root, "deployments"),
+		Sources:     filepath.Join(root, "sources"),
+		Logs:        filepath.Join(root, "logs"),
+		Repos:       filepath.Join(root, "repos"),
+		PierHost:    "pier.localhost",
+		Domain:      "pier.localhost",
+		Router:      router.Caddy{Admin: caddy.URL},
+	}
+	if dockerBuilds {
+		dep.Runner = build.Docker{Image: "node:22-slim", CacheVolume: "pier-build-cache"}
+	}
+	a := &API{
+		Store:    st,
+		Deployer: dep,
+		Log:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	return a, root
+}
+
+func TestDockerDiskMeterCachesAndForgets(t *testing.T) {
+	var m dockerDiskMeter
+	var calls atomic.Int32
+	v1, v2 := int64(100), int64(200)
+	measure := func() (*int64, *int64) {
+		n := calls.Add(1)
+		if n == 1 {
+			return &v1, &v2
+		}
+		v3, v4 := int64(300), int64(400)
+		return &v3, &v4
+	}
+	imgs, cache := m.read(context.Background(), measure)
+	if imgs == nil || *imgs != 100 || cache == nil || *cache != 200 {
+		t.Fatalf("first read = (%v, %v), want (100, 200)", imgs, cache)
+	}
+	imgs, cache = m.read(context.Background(), measure)
+	if calls.Load() != 1 || imgs == nil || *imgs != 100 {
+		t.Fatalf("cached read called measure %d times", calls.Load())
+	}
+	m.forget()
+	imgs, cache = m.read(context.Background(), measure)
+	if calls.Load() != 2 || imgs == nil || *imgs != 300 || cache == nil || *cache != 400 {
+		t.Fatalf("after forget read = (%v, %v) calls=%d, want (300, 400) calls=2", imgs, cache, calls.Load())
+	}
+}
+
+func TestHealthKeepsDockerPruneVisibleWhenDfFails(t *testing.T) {
+	fakeDocker(t, `case "$1" in
+		version) echo "27.3.1" ;;
+		system) echo "daemon busy" >&2; exit 1 ;;
+		volume) exit 1 ;;
+	esac`)
+	a, _ := newCleanupTestAPI(t, true)
+	req := httptest.NewRequest(http.MethodGet, "/api/server", nil)
+	rec := httptest.NewRecorder()
+	a.health(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("GET /api/server status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		DockerCache    bool `json:"docker_cache"`
+		KeepProduction int  `json:"keep_production"`
+		Items          []struct {
+			Name  string `json:"name"`
+			Bytes *int64 `json:"bytes"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.DockerCache {
+		t.Fatal("docker_cache = false when docker system df failed; want true so Prune button stays visible")
+	}
+	if body.KeepProduction != store.KeepProductionHistory {
+		t.Fatalf("keep_production = %d, want %d", body.KeepProduction, store.KeepProductionHistory)
+	}
+	var sawImages, sawBuildCache bool
+	for _, it := range body.Items {
+		if it.Name == "Docker images" {
+			sawImages = true
+		}
+		if it.Name == "Docker build cache" {
+			sawBuildCache = true
+		}
+	}
+	if !sawImages || !sawBuildCache {
+		t.Fatalf("missing Docker rows in items: %+v", body.Items)
+	}
+}
+
+func TestCleanupDeploymentsRemovesOldAndPrunesImages(t *testing.T) {
+	calls := fakeDocker(t, `exit 0`)
+	a, _ := newCleanupTestAPI(t, true)
+	ctx := context.Background()
+	if _, err := a.Store.EnsureProject(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i, id := range []string{"a00001", "a00002", "a00003", "a00004", "a00005"} {
+		if err := a.Store.CreateDeployment(ctx, store.Deployment{
+			ID: id, Project: "shop", Branch: "main", Target: store.TargetProduction, Status: store.Ready,
+			CreatedAt: now.Add(time.Duration(i-10) * time.Hour),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(a.Deployer.Deployments, id, "index.html")
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(id), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.Store.SetAlias(ctx, store.Alias{Kind: store.KindProduction, Host: "shop.pier.localhost", Project: "shop", DeploymentID: "a00005"}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/server/cleanup/deployments", nil)
+	req.SetPathValue("kind", "deployments")
+	rec := httptest.NewRecorder()
+	a.cleanup(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("cleanup deployments status = %d: %s", rec.Code, rec.Body.String())
+	}
+	for _, removed := range []string{"a00001", "a00002"} {
+		if _, err := os.Stat(filepath.Join(a.Deployer.Deployments, removed)); !os.IsNotExist(err) {
+			t.Fatalf("%s directory still exists", removed)
+		}
+	}
+	for _, kept := range []string{"a00003", "a00004", "a00005"} {
+		if _, err := os.Stat(filepath.Join(a.Deployer.Deployments, kept, "index.html")); err != nil {
+			t.Fatalf("%s directory was removed: %v", kept, err)
+		}
+	}
+	asked, _ := os.ReadFile(calls)
+	if !strings.Contains(string(asked), "image prune -f") {
+		t.Fatalf("expected docker image prune -f, got:\n%s", asked)
+	}
+}
+
+func TestCleanupDockerCacheSurfacesStderr(t *testing.T) {
+	fakeDocker(t, `echo "ERROR: buildx plugin is not installed" >&2; exit 1`)
+	a, _ := newCleanupTestAPI(t, true)
+	req := httptest.NewRequest(http.MethodPost, "/api/server/cleanup/docker-cache", nil)
+	req.SetPathValue("kind", "docker-cache")
+	rec := httptest.NewRecorder()
+	a.cleanup(rec, req)
+	if rec.Code != 409 {
+		t.Fatalf("status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "ERROR: buildx plugin is not installed") {
+		t.Fatalf("response did not include Docker stderr: %s", rec.Body.String())
+	}
+}
+
+func TestCleanupConcurrencyDoesNotBlockHealth(t *testing.T) {
+	a, _ := newCleanupTestAPI(t, false)
+	a.cleanupMu.Lock()
+	defer a.cleanupMu.Unlock()
+
+	// A second cleanup is immediately rejected with 409.
+	creq := httptest.NewRequest(http.MethodPost, "/api/server/cleanup/previews", nil)
+	creq.SetPathValue("kind", "previews")
+	crec := httptest.NewRecorder()
+	a.cleanup(crec, creq)
+	if crec.Code != 409 || !strings.Contains(crec.Body.String(), "already running") {
+		t.Fatalf("concurrent cleanup = %d %s, want 409 already running", crec.Code, crec.Body.String())
+	}
+
+	// Meanwhile GET /api/server still answers without blocking on cleanupMu.
+	hreq := httptest.NewRequest(http.MethodGet, "/api/server", nil)
+	hrec := httptest.NewRecorder()
+	a.health(hrec, hreq)
+	if hrec.Code != 200 {
+		t.Fatalf("GET /api/server during cleanup = %d: %s", hrec.Code, hrec.Body.String())
 	}
 }

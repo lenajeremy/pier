@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"pier/internal/build"
+	"pier/internal/store"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -53,8 +55,43 @@ func dockerOutput(ctx context.Context, args ...string) (string, error) {
 func dockerOutputTimeout(ctx context.Context, timeout time.Duration, args ...string) (string, error) {
 	ctx, stop := context.WithTimeout(ctx, timeout)
 	defer stop()
-	b, err := exec.CommandContext(ctx, "docker", args...).Output()
-	return strings.TrimSpace(string(b)), err
+	var stdout, stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if err != nil {
+		if msg := firstDockerErr(stderr.String()); msg != "" {
+			return strings.TrimSpace(stdout.String()), fmt.Errorf("%w: %s", err, msg)
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return strings.TrimSpace(stdout.String()), fmt.Errorf("timed out after %s", timeout)
+		}
+	}
+	return strings.TrimSpace(stdout.String()), err
+}
+
+func firstDockerErr(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+func dockerErrMessage(prefix string, err error) string {
+	if err == nil {
+		return prefix + "."
+	}
+	msg := strings.TrimSpace(err.Error())
+	if _, after, ok := strings.Cut(msg, ": "); ok && after != "" {
+		msg = after
+	}
+	if msg == "" {
+		return prefix + "."
+	}
+	return prefix + ": " + msg
 }
 
 var dockerSizeRe = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]+)$`)
@@ -79,8 +116,10 @@ func parseDockerSize(s string) (int64, bool) {
 	return int64(v * u), true
 }
 
+const dockerDiskLimit = time.Minute
+
 func dockerDiskUsage(ctx context.Context) (images, buildCache *int64) {
-	out, err := dockerOutputTimeout(ctx, 5*time.Second, "system", "df", "--format", "{{.Type}}\t{{.Size}}")
+	out, err := dockerOutputTimeout(ctx, dockerDiskLimit, "system", "df", "--format", "{{.Type}}\t{{.Size}}")
 	if err != nil {
 		return nil, nil
 	}
@@ -103,6 +142,57 @@ func dockerDiskUsage(ctx context.Context) (images, buildCache *int64) {
 		}
 	}
 	return images, buildCache
+}
+
+// dockerDiskMeter caches docker system df results in the background so a slow
+// df never stalls /api/server or hides the Prune button.
+type dockerDiskMeter struct {
+	mu      sync.Mutex
+	images  *int64
+	cache   *int64
+	at      time.Time
+	running chan struct{}
+	gen     int
+}
+
+func (m *dockerDiskMeter) read(ctx context.Context, measure func() (*int64, *int64)) (*int64, *int64) {
+	m.mu.Lock()
+	if m.running == nil && (m.at.IsZero() || time.Since(m.at) >= 5*time.Minute) {
+		done, gen := make(chan struct{}), m.gen
+		m.running = done
+		go func() {
+			imgs, bcache := measure()
+			m.mu.Lock()
+			if gen == m.gen {
+				m.images, m.cache, m.at = imgs, bcache, time.Now()
+			}
+			m.running = nil
+			m.mu.Unlock()
+			close(done)
+		}()
+	}
+	imgs, bcache, running := m.images, m.cache, m.running
+	m.mu.Unlock()
+	if imgs != nil || bcache != nil || running == nil {
+		return imgs, bcache
+	}
+	wait := time.NewTimer(2 * time.Second)
+	defer wait.Stop()
+	select {
+	case <-running:
+	case <-wait.C:
+	case <-ctx.Done():
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.images, m.cache
+}
+
+func (m *dockerDiskMeter) forget() {
+	m.mu.Lock()
+	m.images, m.cache, m.at = nil, nil, time.Time{}
+	m.gen++
+	m.mu.Unlock()
 }
 
 // meter remembers a size that is slow to measure. The Server page asks
@@ -270,21 +360,26 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 		h["cache"] = true
 	}
 	if svc["Docker"] != "Unavailable" && !strings.HasPrefix(svc["Docker"], "Unused") {
-		imgs, bcache := dockerDiskUsage(ctx)
-		if imgs != nil {
-			items = append(items, diskItem{"Docker images", imgs})
-		}
-		if bcache != nil {
-			items = append(items, diskItem{"Docker build cache", bcache})
-			h["docker_cache"] = true
-		}
+		imgs, bcache := a.dockerDisk.read(ctx, func() (*int64, *int64) {
+			return dockerDiskUsage(context.Background())
+		})
+		items = append(items, diskItem{"Docker images", imgs})
+		items = append(items, diskItem{"Docker build cache", bcache})
+		h["docker_cache"] = true
 	}
 	count, err := a.Store.CleanupCount(ctx)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
+	oldDeps, err := a.Store.OldDeploymentCount(ctx)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
 	h["previews"] = count
+	h["old_deployments"] = oldDeps
+	h["keep_production"] = store.KeepProductionHistory
 	h["services"] = svc
 	h["items"] = items
 	a.healthSnapshot = h
@@ -300,8 +395,16 @@ var artifactID = regexp.MustCompile("^[0-9a-f]{6}$")
 // would ever remove these files, and with Docker away they'd sit on the disk
 // and in the Server page's count. pierd tries the containers again every
 // minute.
+func (a *API) usesDocker() bool {
+	if a.Deployer == nil {
+		return false
+	}
+	_, dockerBuilds := a.Deployer.Runner.(build.Docker)
+	return dockerBuilds || a.Deployer.Apps != nil
+}
+
 func (a *API) finishFiles(ctx context.Context) error {
-	if err := a.Deployer.CleanupApps(ctx); err != nil {
+	if err := a.Deployer.CleanupApps(ctx); err != nil && a.Log != nil {
 		a.Log.Warn("application cleanup deferred", "err", err)
 	}
 	ids, err := a.Store.CleanupFiles(ctx)
@@ -324,14 +427,29 @@ func (a *API) finishFiles(ctx context.Context) error {
 	return nil
 }
 
+func (a *API) clearHealthSnapshot() {
+	a.healthMu.Lock()
+	a.healthSnapshot = nil
+	a.healthMu.Unlock()
+}
+
 // ResumeCleanup finishes only work already committed by the owner.
 func (a *API) ResumeCleanup(ctx context.Context) error { return a.finishFiles(ctx) }
 func (a *API) cleanup(w http.ResponseWriter, r *http.Request) {
-	a.healthMu.Lock()
-	defer a.healthMu.Unlock()
-	a.healthSnapshot = nil
-	ctx := r.Context()
-	switch r.PathValue("kind") {
+	if !a.cleanupMu.TryLock() {
+		writeJSON(w, 409, map[string]string{"error": "A clean-up is already running."})
+		return
+	}
+	defer a.cleanupMu.Unlock()
+	a.clearHealthSnapshot()
+	defer a.clearHealthSnapshot()
+
+	// Don't cancel a running prune or file removal if the browser closes.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 7*time.Minute)
+	defer cancel()
+
+	kind := r.PathValue("kind")
+	switch kind {
 	case "previews":
 		if err := a.Store.QueuePreviewCleanup(ctx); err != nil {
 			a.fail(w, err)
@@ -345,6 +463,27 @@ func (a *API) cleanup(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, err)
 			return
 		}
+		if a.usesDocker() {
+			_, _ = dockerOutputTimeout(ctx, time.Minute, "image", "prune", "-f")
+			a.dockerDisk.forget()
+		}
+	case "deployments":
+		if err := a.Store.QueueDeploymentCleanup(ctx); err != nil {
+			a.fail(w, err)
+			return
+		}
+		if err := a.Deployer.Sync(ctx); err != nil {
+			a.fail(w, err)
+			return
+		}
+		if err := a.finishFiles(ctx); err != nil {
+			a.fail(w, err)
+			return
+		}
+		if a.usesDocker() {
+			_, _ = dockerOutputTimeout(ctx, time.Minute, "image", "prune", "-f")
+			a.dockerDisk.forget()
+		}
 	case "cache":
 		b, ok := a.Deployer.Runner.(build.Docker)
 		if !ok || b.CacheVolume == "" {
@@ -353,22 +492,32 @@ func (a *API) cleanup(w http.ResponseWriter, r *http.Request) {
 		}
 		// Docker won't remove a volume that a container has mounted, and the
 		// one measuring it would be the reason more often than a build.
-		_, _ = dockerOutput(ctx, "rm", "-f", cacheMeasurer(b.CacheVolume))
-		if _, err := dockerOutput(ctx, "volume", "rm", b.CacheVolume); err != nil {
-			writeJSON(w, 409, map[string]string{"error": "Docker could not remove Pier’s cache. It may be in use or already empty."})
+		_, _ = dockerOutputTimeout(ctx, 15*time.Second, "rm", "-f", cacheMeasurer(b.CacheVolume))
+		if _, err := dockerOutputTimeout(ctx, 30*time.Second, "volume", "rm", b.CacheVolume); err != nil {
+			if a.Log != nil {
+				a.Log.Warn("clear build cache failed", "err", err)
+			}
+			writeJSON(w, 409, map[string]string{"error": dockerErrMessage("Docker could not remove Pier's cache", err)})
 			return
 		}
 		a.cacheSize.get().forget()
 	case "docker-cache":
-		if _, err := dockerOutputTimeout(ctx, 60*time.Second, "buildx", "prune", "-af"); err != nil {
-			writeJSON(w, 409, map[string]string{"error": "Docker could not prune the Buildx cache."})
+		if err := a.Deployer.CleanupApps(ctx); err != nil && a.Log != nil {
+			a.Log.Warn("deferred application cleanup during prune", "err", err)
+		}
+		if _, err := dockerOutputTimeout(ctx, 5*time.Minute, "buildx", "prune", "-af"); err != nil {
+			if a.Log != nil {
+				a.Log.Warn("prune buildx cache failed", "err", err)
+			}
+			writeJSON(w, 409, map[string]string{"error": dockerErrMessage("Docker could not prune the Buildx cache", err)})
 			return
 		}
-		_, _ = dockerOutputTimeout(ctx, 30*time.Second, "image", "prune", "-f")
+		_, _ = dockerOutputTimeout(ctx, time.Minute, "image", "prune", "-f")
+		a.dockerDisk.forget()
 	default:
 		writeJSON(w, 404, map[string]string{"error": "Unknown cleanup operation."})
 		return
 	}
-	a.event(ctx, "", "Cleaned up "+r.PathValue("kind"), "", "")
+	a.event(ctx, "", "Cleaned up "+kind, "", "")
 	writeJSON(w, 200, map[string]bool{"done": true})
 }

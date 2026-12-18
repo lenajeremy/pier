@@ -76,6 +76,152 @@ func TestPreviewCleanupAndRetry(t *testing.T) {
 	}
 }
 
+func TestPreviewCleanupReplacedAndGrace(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	if _, err := s.EnsureProject(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, d := range []Deployment{
+		// Superseded preview on branch feat created minutes ago: removable immediately.
+		{ID: "p10001", Project: "shop", Branch: "feat", Target: TargetPreview, Status: Ready, CreatedAt: now.Add(-5 * time.Minute)},
+		// Active branch head on feat: always protected even if old.
+		{ID: "p10002", Project: "shop", Branch: "feat", Target: TargetPreview, Status: Ready, CreatedAt: now.Add(-2 * time.Minute)},
+		// Fresh unaliased CLI preview (<24h): protected.
+		{ID: "p20001", Project: "shop", Branch: "solo", Target: TargetPreview, Status: Ready, CreatedAt: now.Add(-1 * time.Hour)},
+		// Older unaliased CLI preview (>24h): removable.
+		{ID: "p20002", Project: "shop", Branch: "stale", Target: TargetPreview, Status: Ready, CreatedAt: now.Add(-25 * time.Hour)},
+		// Recent failed preview (<24h): protected.
+		{ID: "p30001", Project: "shop", Branch: "broken", Target: TargetPreview, Status: Failed, CreatedAt: now.Add(-2 * time.Hour)},
+		// Old failed preview (>24h): removable.
+		{ID: "p30002", Project: "shop", Branch: "broken", Target: TargetPreview, Status: Failed, CreatedAt: now.Add(-26 * time.Hour)},
+	} {
+		if err := s.CreateDeployment(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetAlias(ctx, Alias{Kind: KindBranch, Host: "feat--shop.localhost", Project: "shop", DeploymentID: "p10002"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.CleanupCount(ctx)
+	if err != nil || n != 3 {
+		t.Fatalf("CleanupCount = %d, %v; want 3", n, err)
+	}
+	if err := s.QueuePreviewCleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.CleanupFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(ids)
+	want := []string{"p10001", "p20002", "p30002"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("queued preview IDs = %v, want %v", ids, want)
+	}
+}
+
+func TestOldDeploymentCleanupKeepsLatestAndLive(t *testing.T) {
+	ctx := context.Background()
+	s := open(t)
+	for _, p := range []string{"shop", "docs"} {
+		if _, err := s.EnsureProject(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	// shop: 5 ready production deployments (plus a promoted preview older than top 3),
+	// 1 recent failed production (<24h), and 1 old failed production (>24h).
+	for i, id := range []string{"a00001", "a00002", "a00003", "a00004", "a00005"} {
+		if err := s.CreateDeployment(ctx, Deployment{
+			ID: id, Project: "shop", Branch: "main", Target: TargetProduction, Status: Ready,
+			CreatedAt: now.Add(time.Duration(i-10) * time.Hour),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.TrackApp(ctx, id, "pier-app-"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Promoted preview that is older than the newest 3 production deploys.
+	if err := s.CreateDeployment(ctx, Deployment{
+		ID: "a00000", Project: "shop", Branch: "try", Target: TargetPreview, Status: Ready,
+		CreatedAt: now.Add(-20 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAlias(ctx, Alias{Kind: KindProduction, Host: "shop.localhost", Project: "shop", DeploymentID: "a00000"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAlias(ctx, Alias{Kind: KindProduction, Host: "shop.localhost", Project: "shop", DeploymentID: "a00005"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateDeployment(ctx, Deployment{
+		ID: "af0001", Project: "shop", Branch: "main", Target: TargetProduction, Status: Failed,
+		CreatedAt: now.Add(-1 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateDeployment(ctx, Deployment{
+		ID: "af0002", Project: "shop", Branch: "main", Target: TargetProduction, Status: Failed,
+		CreatedAt: now.Add(-30 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// docs: 5 ready production deployments, rolled back so d00001 is live and d00005 is rolled_back_from.
+	// Protected: d00001 (live), d00005/d00004/d00003 (latest 3 + rolled_back_from). Removable: d00002.
+	for i, id := range []string{"d00001", "d00002", "d00003", "d00004", "d00005"} {
+		if err := s.CreateDeployment(ctx, Deployment{
+			ID: id, Project: "docs", Branch: "main", Target: TargetProduction, Status: Ready,
+			CreatedAt: now.Add(time.Duration(i-10) * time.Hour),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetAlias(ctx, Alias{Kind: KindProduction, Host: "docs.localhost", Project: "docs", DeploymentID: "d00001"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRolledBack(ctx, "docs", "d00005"); err != nil {
+		t.Fatal(err)
+	}
+
+	// shop removes a00000, a00001, a00002, af0002 (4); docs removes d00002 (1) -> total 5.
+	n, err := s.OldDeploymentCount(ctx)
+	if err != nil || n != 5 {
+		t.Fatalf("OldDeploymentCount = %d, %v; want 5", n, err)
+	}
+	// None of these are counted as disposable previews.
+	if pn, err := s.CleanupCount(ctx); err != nil || pn != 0 {
+		t.Fatalf("CleanupCount before deployment cleanup = %d, %v; want 0", pn, err)
+	}
+	if err := s.QueueDeploymentCleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.CleanupFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(ids)
+	want := []string{"a00000", "a00001", "a00002", "af0002", "d00002"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("queued deployment IDs = %v, want %v", ids, want)
+	}
+	// Removed server deployments appear in UnusedApps so CleanupApps drops their Docker containers/images.
+	unused, err := s.UnusedApps(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(unused)
+	if !slices.Equal(unused, []string{"pier-app-a00001", "pier-app-a00002"}) {
+		t.Fatalf("UnusedApps = %v, want [pier-app-a00001 pier-app-a00002]", unused)
+	}
+	if n, err := s.OldDeploymentCount(ctx); err != nil || n != 0 {
+		t.Fatalf("OldDeploymentCount after queue = %d, %v; want 0", n, err)
+	}
+}
+
 func TestSharedLinksAndProjectOverrides(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)

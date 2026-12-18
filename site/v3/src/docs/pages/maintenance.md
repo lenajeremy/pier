@@ -12,10 +12,11 @@ Every deployment is kept so that you can go back to it. On a small disk, that ad
 | Clear this | What you lose |
 | --- | --- |
 | Build cache | The next build of each project downloads its packages again |
-| Docker build cache | The next build of each server app starts from the beginning |
-| Old previews | Previews older than 30 days that nothing points at |
+| Docker build cache | The next build of each server app starts from the beginning, and dangling images are removed |
+| Inactive previews | Replaced previews (and failed or unaliased previews older than a day), along with their containers, images, sources and logs |
+| Old deployments | Production deployments beyond the latest 3 per project, along with their containers, images, sources and logs |
 
-Production's history, branches' newest previews and databases are never touched.
+Live production, the latest 3 production deployments per project, active branch previews and databases are never touched.
 
 ## Keep a copy somewhere else
 

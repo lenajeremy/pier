@@ -36,7 +36,7 @@ A preview of a server app stops after 30 minutes without a visit and starts agai
 
 ## Clean up old ones
 
-Every preview stays until you remove it. When the disk fills up, open **Server**, find **Old previews** and press **Remove**. It removes the ones older than 30 days that nothing points at. Production's history is never touched.
+Every preview stays until you remove it. When the disk fills up, open **Server**, find **Inactive previews** and press **Remove**. It removes replaced previews right away, plus failed or unaliased previews older than a day, along with their containers and Docker images. Active branch previews and production are never touched.
 
 ## Put a preview live
 

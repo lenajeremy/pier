@@ -575,7 +575,9 @@ func (h *Host) Remove(ctx context.Context, name string) error {
 	if err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}
-	_, err = c.ImageRemove(ctx, name+":app", client.ImageRemoveOptions{})
+	// Force untags this deployment's unique name:app reference even if another
+	// tag shares the same image ID; layers stay until no reference remains.
+	_, err = c.ImageRemove(ctx, name+":app", client.ImageRemoveOptions{Force: true, PruneChildren: true})
 	if errdefs.IsNotFound(err) {
 		return nil
 	}

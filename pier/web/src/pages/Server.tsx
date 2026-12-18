@@ -24,6 +24,8 @@ type Health = {
   services: Record<string, string>
   items: { name: string; bytes: number | null }[]
   previews: number
+  old_deployments?: number
+  keep_production?: number
   cache: boolean
   docker_cache?: boolean
 }
@@ -47,7 +49,7 @@ const serviceNote: Record<string, string> = {
   pierd: 'Pier itself: the dashboard, the API and git pushes.',
 }
 
-type Clean = 'previews' | 'cache' | 'docker-cache'
+type Clean = 'previews' | 'deployments' | 'cache' | 'docker-cache'
 
 // Server is I1: how full the machine is and how that's changed, what's
 // using the disk with what can be cleared, and the services Pier needs.
@@ -60,6 +62,9 @@ export function Server({ version: pierd }: { version?: string }) {
   const { owner } = useRole()
   // The owner can update pierd from here; everyone sees its version.
   const update = usePierdUpdate(owner, reload)
+
+  const oldDeployments = data?.old_deployments ?? 0
+  const keepProduction = data?.keep_production ?? 3
 
   const clean = (kind: Clean, bytes: number | null) => {
     const freed = bytes ? ` (${size(bytes)})` : ''
@@ -78,18 +83,25 @@ export function Server({ version: pierd }: { version?: string }) {
               action: 'Prune cache',
               done: "Pruned Docker's build cache",
             }
-          : {
-              title: `Remove ${plural(data?.previews ?? 0, 'old preview')}?`,
-              body: "Their built files, saved sources and build logs are deleted, so they can't be visited or promoted any more. Production's history is kept.",
-              action: 'Remove previews',
-              done: 'Removed the old previews',
-            }
+          : kind === 'deployments'
+            ? {
+                title: `Remove ${plural(oldDeployments, 'old production deployment')}?`,
+                body: `Their containers, Docker images, built files, saved sources and build logs are deleted, so they can't be visited or rolled back to any more. Live production and the latest ${keepProduction} production deployments per project are kept.`,
+                action: 'Remove deployments',
+                done: 'Removed the old deployments',
+              }
+            : {
+                title: `Remove ${plural(data?.previews ?? 0, 'inactive preview')}?`,
+                body: "Their containers, Docker images, built files, saved sources and build logs are deleted, so they can't be visited or promoted any more. Active branch previews and production history are kept.",
+                action: 'Remove previews',
+                done: 'Removed the inactive previews',
+              }
     return confirm({
       title: q.title,
       body: <p>{q.body}</p>,
       action: q.action,
       working: 'Clearing…',
-      danger: kind === 'previews',
+      danger: kind === 'previews' || kind === 'deployments',
       run: async () => {
         await api('/api/server/cleanup/' + kind, { method: 'POST' })
         await reload()
@@ -231,11 +243,11 @@ export function Server({ version: pierd }: { version?: string }) {
             })}
             <div className="disk-row">
               <div className="what">
-                <span className="t-small">Old previews</span>
+                <span className="t-small">Inactive previews</span>
                 <span className="t-note">
                   {data.previews > 0
-                    ? `${plural(data.previews, 'preview')} older than 30 days that nothing points at, with ${data.previews === 1 ? 'its' : 'their'} sources and build logs.`
-                    : 'None to remove. Previews older than 30 days that nothing points at are listed here.'}
+                    ? `${plural(data.previews, 'preview')} that nothing points at, with ${data.previews === 1 ? 'its' : 'their'} containers, images, sources and build logs.`
+                    : 'None to remove. Replaced previews, plus failed or unaliased previews older than a day, are listed here.'}
                 </span>
               </div>
               <div className="share" aria-hidden />
@@ -244,6 +256,27 @@ export function Server({ version: pierd }: { version?: string }) {
                 {data.previews > 0 && (
                   <Gate allow={owner} reason={onlyOwner('clean up the server')}>
                     <button className="btn quiet" onClick={() => clean('previews', null)}>
+                      Remove
+                    </button>
+                  </Gate>
+                )}
+              </span>
+            </div>
+            <div className="disk-row">
+              <div className="what">
+                <span className="t-small">Old deployments</span>
+                <span className="t-note">
+                  {oldDeployments > 0
+                    ? `${plural(oldDeployments, 'older production deployment')} beyond the latest ${keepProduction} per project, with ${oldDeployments === 1 ? 'its' : 'their'} containers, images, sources and build logs.`
+                    : `None to remove. Keeps live production and the latest ${keepProduction} production deployments per project for rollbacks.`}
+                </span>
+              </div>
+              <div className="share" aria-hidden />
+              <span className="amount">{oldDeployments > 0 ? oldDeployments.toLocaleString('en-GB') : ''}</span>
+              <span className="act">
+                {oldDeployments > 0 && (
+                  <Gate allow={owner} reason={onlyOwner('clean up the server')}>
+                    <button className="btn quiet" onClick={() => clean('deployments', null)}>
                       Remove
                     </button>
                   </Gate>

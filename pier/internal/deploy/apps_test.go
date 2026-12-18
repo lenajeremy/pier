@@ -301,3 +301,37 @@ func TestRoutesKeepEndpointsWhenDockerDoesNotAnswer(t *testing.T) {
 		t.Fatalf("route to a stopped container = %+v", r)
 	}
 }
+
+// One failing container removal must not block cleaning up the rest of the
+// unused containers and images, and image removal forces untagging of the
+// deployment's unique name:app reference.
+func TestCleanupAppsContinuesPastErrorsAndForcesImageUntag(t *testing.T) {
+	ctx := context.Background()
+	s := newShop(t)
+	// First unused container is owned by a different Pier instance so Host.Remove refuses it.
+	s.engine.Add(dockertest.Container{Name: "pier-app-e00001", Labels: map[string]string{"pier.owner": "other"}})
+	// Second unused container is owned by this Pier instance and should still be removed.
+	s.engine.Add(dockertest.Container{Name: "pier-app-e00002", Labels: s.d.Apps.Labels()})
+	for _, id := range []string{"e00001", "e00002"} {
+		if err := s.d.Store.TrackApp(ctx, id, "pier-app-"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	err := s.d.CleanupApps(ctx)
+	if err == nil || !strings.Contains(err.Error(), "owned by another instance") {
+		t.Fatalf("CleanupApps err = %v, want ownership refusal", err)
+	}
+	// e00002 was still removed and forgotten even though e00001 failed.
+	unused, err := s.d.Store.UnusedApps(ctx)
+	if err != nil || !slices.Equal(unused, []string{"pier-app-e00001"}) {
+		t.Fatalf("remaining UnusedApps = %v, %v; want [pier-app-e00001]", unused, err)
+	}
+	calls := s.engine.Calls()
+	if !slices.Contains(calls, "remove pier-app-e00002") {
+		t.Fatalf("expected remove pier-app-e00002 in calls: %v", calls)
+	}
+	if !slices.Contains(calls, "rmi pier-app-e00002:app force=1") {
+		t.Fatalf("expected forced image untag in calls: %v", calls)
+	}
+}
