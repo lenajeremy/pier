@@ -93,6 +93,7 @@ type QueryError struct {
 	Detail   string `json:"detail,omitempty"`
 	Hint     string `json:"hint,omitempty"`
 	Position int    `json:"position,omitempty"` // where in the SQL, counting from 1
+	Partial  bool   `json:"partial,omitempty"`  // the statements before it ran on their own, so what they did stays
 }
 
 func (e *QueryError) Error() string { return e.Message }
@@ -139,6 +140,12 @@ func (m *Manager) pick(ctx context.Context, project, name string) (store.Project
 // LocalURL is a database's address on this machine's loopback port, for a
 // tunnel or for pierd itself.
 func (m *Manager) LocalURL(ctx context.Context, project, db, host string) (string, error) {
+	if lite, err := m.isSQLite(ctx, project); err != nil {
+		return "", err
+	} else if lite {
+		d, err := m.pick(ctx, project, db)
+		return "file:" + appPath(d.Name), err
+	}
 	role, pass, err := m.target(ctx, project, db)
 	if err != nil {
 		return "", err
@@ -306,6 +313,15 @@ func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + 
 // Tables lists the tables and views in one of a project's databases, with
 // how many rows each has, counted up to CountUpTo.
 func (m *Manager) Tables(ctx context.Context, project, db string) ([]Table, error) {
+	if lite, err := m.isSQLite(ctx, project); err != nil {
+		return nil, err
+	} else if lite {
+		ans, err := m.onFile(ctx, project, db, workerRequest{Op: opTables})
+		if ans.Tables == nil {
+			ans.Tables = []Table{}
+		}
+		return ans.Tables, err
+	}
 	conn, err := m.connect(ctx, project, db)
 	if err != nil {
 		return nil, err
@@ -356,6 +372,15 @@ func (m *Manager) Tables(ctx context.Context, project, db string) ([]Table, erro
 // given. The filter goes into one statement sent on its own, so it can't
 // end the transaction or start another statement.
 func (m *Manager) Rows(ctx context.Context, project, db, schema, name, sort string, desc bool, where string, offset, limit int) (Page, error) {
+	if lite, err := m.isSQLite(ctx, project); err != nil {
+		return Page{}, err
+	} else if lite {
+		ans, err := m.onFile(ctx, project, db, workerRequest{Op: opRows, Table: name, Sort: sort, Desc: desc, Where: where, Offset: offset, Limit: limit})
+		if err != nil {
+			return Page{}, err
+		}
+		return *ans.Page, nil
+	}
 	start := time.Now()
 	tables, err := m.Tables(ctx, project, db)
 	if err != nil {
@@ -490,6 +515,16 @@ type QueryOutcome struct {
 // statements run together in one transaction, unless the SQL commits on
 // its own, so an error part way changes nothing. Each may run QueryTimeout.
 func (m *Manager) Query(ctx context.Context, project, db, sql, by string) (QueryOutcome, error) {
+	if lite, err := m.isSQLite(ctx, project); err != nil {
+		return QueryOutcome{}, err
+	} else if lite {
+		ans, err := m.onFile(ctx, project, db, workerRequest{Op: opQuery, SQL: sql})
+		if err != nil {
+			return QueryOutcome{}, err
+		}
+		m.queried(ctx, project, db, *ans.Outcome, by)
+		return *ans.Outcome, nil
+	}
 	conn, err := m.connect(ctx, project, db)
 	if err != nil {
 		return QueryOutcome{}, err
@@ -514,8 +549,13 @@ func (m *Manager) Query(ctx context.Context, project, db, sql, by string) (Query
 			return out, err
 		}
 	}
-	// The activity says what the query did, not the SQL, which can hold
-	// values viewers mustn't see.
+	m.queried(ctx, project, db, out, by)
+	return out, nil
+}
+
+// queried records a query in the activity: what it did, not the SQL, which
+// can hold values viewers mustn't see.
+func (m *Manager) queried(ctx context.Context, project, db string, out QueryOutcome, by string) {
 	var did []string
 	for _, r := range out.Results {
 		if r.Tag != "" {
@@ -529,5 +569,4 @@ func (m *Manager) Query(ctx context.Context, project, db, sql, by string) (Query
 		db = d.Name
 	}
 	m.Store.RecordEvent(context.WithoutCancel(ctx), project, "Ran a query on "+db, strings.Join(did, ", "), "", by)
-	return out, nil
 }

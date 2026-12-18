@@ -78,6 +78,12 @@ func main() {
 		os.Exit(keys(args))
 	case "token":
 		os.Exit(token(args))
+	case database.WorkerCommand:
+		// pierd runs this itself, to work on an app's SQLite file.
+		if err := database.Worker(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "pierd:", err)
+			os.Exit(1)
+		}
 	case "upgrade-apply":
 		os.Exit(upgradeApply(args))
 	default:
@@ -285,9 +291,9 @@ func serve(args []string) int {
 	// Alerts go out in the background, so a deploy never waits for one.
 	notifier := &alerts.Notifier{Store: st, Box: box, Log: log, Dashboard: dep.URL(*address), Server: *address}
 	dep.Alerts = notifier
-	// Each project's Postgres database, its previews' databases, and their
-	// backups, kept in the data folder.
-	dbs := &database.Manager{Store: st, Box: box, Host: dep.Apps, Backups: filepath.Join(*data, "backups"), Log: log, Alerts: notifier}
+	// Each project's Postgres server or SQLite files, and their backups,
+	// kept in the data folder.
+	dbs := &database.Manager{Store: st, Box: box, Host: dep.Apps, Backups: filepath.Join(*data, "backups"), Files: filepath.Join(*data, "sqlite"), Log: log, Alerts: notifier}
 	dep.Databases = dbs
 	// Each project's buckets, on the owner's Cloudflare R2 once it's
 	// connected in Integrations.
@@ -299,7 +305,7 @@ func serve(args []string) int {
 	// for their project and environment.
 	// Apps' traces, metrics and logs, through Grafana's Tempo, Prometheus
 	// and Loki, once the owner turns them on in Server.
-	tel = &telemetry.Manager{Store: st, Containers: dep.Apps, Dir: filepath.Join(*data, "telemetry"), Log: log, Projects: st.Projects,
+	tel = &telemetry.Manager{Store: st, Containers: dep.Apps, Dir: filepath.Join(*data, "telemetry"), Log: log, Projects: st.AllProjects,
 		Apps: func(ctx context.Context) ([]telemetry.App, error) {
 			running, err := dep.Apps.Running(ctx)
 			if err != nil {
@@ -522,6 +528,20 @@ func serve(args []string) int {
 	git := &gitssh.Server{
 		Addr: *sshAddr, HostKeyPath: paths.hostKey, AuthorizedKeys: paths.keys,
 		Repo: dep.RepoPath, Hook: gitssh.HookScript(self), Log: log,
+		Project: func(ctx context.Context, name string, push bool) (string, error) {
+			if push {
+				key, err := st.PushProject(ctx, name)
+				if errors.Is(err, store.ErrTaken) {
+					err = fmt.Errorf("%s is another project's address; push to another name", name)
+				}
+				return key, err
+			}
+			p, err := st.FindProject(ctx, name)
+			if errors.Is(err, store.ErrNotFound) {
+				return "", fmt.Errorf("there's no project called %s yet; push to create it", name)
+			}
+			return p.Key, err
+		},
 		Env:          []string{"PIER_SOCKET=" + paths.socket},
 		ShellMessage: fmt.Sprintf("Pier only accepts git pushes here.\nAdd it as a remote:  git remote add pier ssh://git@<this server>%s/<project>\n", *sshAddr),
 	}

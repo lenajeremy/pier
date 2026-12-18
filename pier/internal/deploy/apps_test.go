@@ -30,7 +30,7 @@ func newShop(t *testing.T) *shop {
 	caddy, last := fakeCaddy(t)
 	s := &shop{t: t, d: newDeployer(t, caddy), engine: dockertest.Start(t), caddy: last, addr: map[string]string{}}
 	s.d.Apps = apphost.New(t.TempDir())
-	if err := s.d.Store.EnsureProject(context.Background(), "shop"); err != nil {
+	if _, err := s.d.Store.EnsureProject(context.Background(), "shop"); err != nil {
 		t.Fatal(err)
 	}
 	return s

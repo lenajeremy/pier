@@ -1,6 +1,7 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,8 +19,8 @@ import (
 	"pier/internal/store"
 )
 
-// databaseView is a project's Database tab: the server, its previews'
-// databases, its backups, and whether production was started before the
+// databaseView is a project's Database tab: its Postgres server or SQLite
+// files, the databases in it, its backups, and whether production was started before the
 // database was added, so it doesn't have DATABASE_URL yet.
 type databaseView struct {
 	Database      *database.Status `json:"database"`
@@ -82,6 +83,8 @@ func (a *API) databaseError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "This project has a database already."})
 	case errors.Is(err, database.ErrNoDatabase):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "There's no database by that name."})
+	case errors.Is(err, database.ErrNoServer), errors.Is(err, database.ErrOtherEngine):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": sentenceOf(err)})
 	case errors.Is(err, database.ErrNoExternals):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "This server doesn't make external URLs. Start pierd with -postgres to turn them on."})
 	case errors.Is(err, store.ErrNotFound):
@@ -158,7 +161,24 @@ func (a *API) getDatabase(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	v.called(calledName(r))
 	writeJSON(w, http.StatusOK, v)
+}
+
+// called puts the project's name where its key was, for whoever reads it.
+func (v *databaseView) called(name string) {
+	for i := range v.Backups {
+		v.Backups[i].Project = name
+	}
+	for i := range v.Externals {
+		v.Externals[i].Project = name
+	}
+	if v.Database != nil {
+		v.Database.Project = name
+		for i := range v.Database.Databases {
+			v.Database.Databases[i].Project = name
+		}
+	}
 }
 
 // databaseURL shows a database's DATABASE_URL, which holds its password,
@@ -177,8 +197,11 @@ func (a *API) databaseURL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"url": u})
 }
 
+// databaseRequest makes or resizes a project's database. SQLite has no
+// memory to set.
 type databaseRequest struct {
-	MemoryMB int `json:"memory_mb"`
+	Engine   string `json:"engine"` // postgres unless it says
+	MemoryMB int    `json:"memory_mb"`
 }
 
 func readDatabaseRequest(w http.ResponseWriter, r *http.Request) (databaseRequest, bool) {
@@ -189,6 +212,13 @@ func readDatabaseRequest(w http.ResponseWriter, r *http.Request) (databaseReques
 	}
 	if req.MemoryMB == 0 {
 		req.MemoryMB = database.DefaultMemoryMB
+	}
+	if req.Engine == "" {
+		req.Engine = store.Postgres
+	}
+	if req.Engine != store.Postgres && req.Engine != store.SQLite {
+		fieldError(w, "engine", "A database is postgres or sqlite.")
+		return req, false
 	}
 	if !database.ValidMemory(req.MemoryMB) {
 		fieldError(w, "memory_mb", "Choose one of the memory sizes listed.")
@@ -214,7 +244,14 @@ func (a *API) createDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := work(r)
 	defer cancel()
-	if err := a.Databases.Create(ctx, project, req.MemoryMB, userFrom(r.Context()).DisplayName()); err != nil {
+	by := userFrom(r.Context()).DisplayName()
+	var err error
+	if req.Engine == store.SQLite {
+		err = a.Databases.CreateSQLite(ctx, project, by)
+	} else {
+		err = a.Databases.Create(ctx, project, req.MemoryMB, by)
+	}
+	if err != nil {
 		a.databaseError(w, err)
 		return
 	}
@@ -285,8 +322,9 @@ func (a *API) backUpDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var total int64
-	for _, b := range all {
-		total += b.Bytes
+	for i := range all {
+		total += all[i].Bytes
+		all[i].Project = calledName(r)
 	}
 	a.event(r.Context(), project, "Backed up the databases", size(total), "")
 	writeJSON(w, http.StatusCreated, map[string]any{"backups": all, "bytes": total})
@@ -327,7 +365,8 @@ func (a *API) deleteBackup(w http.ResponseWriter, r *http.Request) {
 	a.getDatabase(w, r)
 }
 
-// downloadBackup sends a backup's file, which pg_restore reads.
+// downloadBackup sends a backup's file, which pg_restore reads, or for
+// SQLite the database itself, ready to open.
 func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) {
 	b, ok := a.backupFrom(w, r)
 	if !ok {
@@ -343,11 +382,51 @@ func (a *API) downloadBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	name := fmt.Sprintf("%s-%s.dump", b.Project, b.StartedAt.UTC().Format("2006-01-02-1504"))
+	made := b.StartedAt.UTC().Format("2006-01-02-1504")
+	if b.Engine == store.SQLite {
+		zip, err := gzip.NewReader(f)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		sendFile(w, fmt.Sprintf("%s-%s-%s.db", calledName(r), b.Database, made))
+		io.Copy(w, zip)
+		return
+	}
+	name := fmt.Sprintf("%s-%s.dump", calledName(r), made)
+	sendFile(w, name)
+	http.ServeContent(w, r, name, b.FinishedAt, f)
+}
+
+// sendFile says that what follows is a file to keep, called name.
+func sendFile(w http.ResponseWriter, name string) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	http.ServeContent(w, r, name, b.FinishedAt, f)
+}
+
+// copyDatabase sends one of the project's SQLite databases as it is now,
+// for pier db pull.
+func (a *API) copyDatabase(w http.ResponseWriter, r *http.Request) {
+	project, ok := a.databaseProject(w, r)
+	if !ok {
+		return
+	}
+	path, err := a.Databases.Copy(r.Context(), project, r.URL.Query().Get("db"))
+	if err != nil {
+		a.databaseError(w, err)
+		return
+	}
+	defer os.Remove(path)
+	f, err := os.Open(path)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	defer f.Close()
+	name := calledName(r) + ".db"
+	sendFile(w, name)
+	http.ServeContent(w, r, name, time.Time{}, f)
 }
 
 func (a *API) restoreBackup(w http.ResponseWriter, r *http.Request) {
@@ -449,6 +528,7 @@ func (a *API) createExternal(w http.ResponseWriter, r *http.Request) {
 		a.databaseError(w, err)
 		return
 	}
+	e.Project = calledName(r)
 	writeJSON(w, http.StatusCreated, map[string]any{"external": e, "url": u})
 }
 
@@ -579,8 +659,11 @@ func (a *API) databaseTunnel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUpgradeRequired, map[string]string{"error": "Connect with pier db tunnel."})
 		return
 	}
-	if _, err := a.Store.Database(r.Context(), project); errors.Is(err, store.ErrNotFound) {
+	if d, err := a.Store.Database(r.Context(), project); errors.Is(err, store.ErrNotFound) {
 		a.databaseError(w, database.ErrNone)
+		return
+	} else if d.Engine == store.SQLite {
+		a.databaseError(w, database.ErrNoServer)
 		return
 	}
 	addr, err := a.Databases.Host.PostgresAddress(r.Context(), project)

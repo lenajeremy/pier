@@ -49,7 +49,7 @@ func TestCleanupRemovesFilesWithoutDocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if err := st.EnsureProject(ctx, "docs"); err != nil {
+	if _, err := st.EnsureProject(ctx, "docs"); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-31 * 24 * time.Hour)

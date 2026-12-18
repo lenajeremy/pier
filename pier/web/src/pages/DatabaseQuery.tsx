@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, ApiError, type DbOutcome, type DbResult } from '../lib/api'
+import { api, ApiError, type DbOutcome, type DbResult, type Engine } from '../lib/api'
 import { ago } from '../lib/format'
 import { csv, Highlight, isNumeric, lineOf, Value } from '../lib/sql'
 import { Spinner } from '../components/Spinner'
@@ -60,7 +60,8 @@ function changed(tag: string): string {
 
 // QueryView is the Database tab's Query: an editor, the result of what ran,
 // and the queries this person ran before.
-export function QueryView({ project, db, role, draft }: { project: string; db: string; role: string; draft?: string }) {
+export function QueryView({ project, db, engine, draft }: { project: string; db: string; engine: Engine; draft?: string }) {
+  const server = engine === 'sqlite' ? 'SQLite' : 'Postgres'
   const side = useSideWidth()
   const [sql, setSql] = useState(draft ?? '')
   const [ran, setRan] = useState<Ran[]>(() => history(project))
@@ -172,7 +173,13 @@ export function QueryView({ project, db, role, draft }: { project: string; db: s
           </div>
           <div className="db-editor-foot">
             <span className="t-note grow">
-              Runs as <span className="mono t-muted">{role}</span>, so it can change data.
+              {engine === 'sqlite' ? (
+                'It can change data.'
+              ) : (
+                <>
+                  Runs as <span className="mono t-muted">{db}</span>, so it can change data.
+                </>
+              )}
             </span>
             {problem && <span className="field-message">{problem}</span>}
             <button className="btn primary db-run" disabled={busy || !sql.trim()} onClick={run}>
@@ -186,8 +193,8 @@ export function QueryView({ project, db, role, draft }: { project: string; db: s
           <div className="panel db-error" role="alert">
             <div className="db-error-head">
               <i className="swatch failed" aria-hidden />
-              <span className="t-small t-strong grow">{errLine ? `Postgres stopped at line ${errLine}` : 'Postgres stopped'}</span>
-              <span className="t-note">Nothing changed</span>
+              <span className="t-small t-strong grow">{errLine ? `${server} stopped at line ${errLine}` : `${server} stopped`}</span>
+              <span className="t-note">{err.partial ? 'What ran before it stays' : 'Nothing changed'}</span>
             </div>
             <span className="mono db-error-message">{err.message}</span>
             {err.detail && <span className="t-caption t-muted">{err.detail}</span>}

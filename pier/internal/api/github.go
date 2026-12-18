@@ -80,6 +80,15 @@ func (a *API) ghInfo(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	called, err := a.Store.ProjectNames(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	for i := range jobs {
+		jobs[i].Project = called[jobs[i].Project]
+		jobs[i].Projects = namesOf(called, jobs[i].Projects)
+	}
 	writeJSON(w, 200, map[string]any{"slug": app.Slug, "hook": app.Hook, "jobs": jobs})
 }
 
@@ -269,14 +278,6 @@ func (a *API) ghImport(w http.ResponseWriter, r *http.Request) {
 		githubError(w, 400, "Choose a repository and a valid project name.")
 		return
 	}
-	if taken, err := a.Store.SubdomainTaken(r.Context(), req.Name); err != nil || taken {
-		if err != nil {
-			a.fail(w, err)
-			return
-		}
-		githubError(w, 409, req.Name+" is another project's address. Choose another name.")
-		return
-	}
 	if _, err := build.Folder(req.Build.Root); err != nil {
 		githubError(w, 400, "Choose a root directory inside the project.")
 		return
@@ -318,6 +319,10 @@ func (a *API) ghImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.Store.ImportGitHub(ctx, store.Project{Name: req.Name, Repo: repo.Name, ProductionBranch: req.Branch, Build: req.Build}, repo.ID, req.Installation, sha)
+	if errors.Is(err, store.ErrTaken) {
+		githubError(w, 409, req.Name+" is another project's address. Choose another name.")
+		return
+	}
 	if errors.Is(err, store.ErrExists) || err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		githubError(w, 409, "This project name is already in use.")
 		return

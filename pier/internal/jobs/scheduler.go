@@ -235,7 +235,7 @@ func (s *Scheduler) execute(ctx context.Context, j store.Job, run store.JobRun) 
 	case err != nil:
 		failure = "Pier couldn't tell what production serves: " + err.Error()
 	case !live:
-		failure = j.Project + " has nothing in production to run it against yet."
+		failure = s.Store.ProjectName(ctx, j.Project) + " has nothing in production to run it against yet."
 	case j.Kind == store.JobCommand:
 		run.Deployment = dep.ID
 		failure = s.command(limited, j, dep, &run, log)
@@ -273,12 +273,12 @@ func (s *Scheduler) execute(ctx context.Context, j store.Job, run store.JobRun) 
 // it failed, or "" when it worked.
 func (s *Scheduler) command(ctx context.Context, j store.Job, dep store.Deployment, run *store.JobRun, log *runLog) string {
 	if dep.Runtime == "" {
-		return j.Project + "'s production is a static site, so there's no image to run a command in."
+		return s.Store.ProjectName(ctx, j.Project) + "'s production is a static site, so there's no image to run a command in."
 	}
 	if s.Commands == nil {
 		return "This server can't run containers."
 	}
-	env, networks, err := s.Deployer.JobEnvironment(ctx, j.Project)
+	env, access, err := s.Deployer.JobEnvironment(ctx, j.Project)
 	if err != nil {
 		return "Pier couldn't open the project's variables: " + err.Error()
 	}
@@ -290,7 +290,7 @@ func (s *Scheduler) command(ctx context.Context, j store.Job, dep store.Deployme
 	log.say("in a fresh container from %s, production's image", dep.ID)
 	code, err := s.Commands.RunJob(ctx, apphost.JobSpec{
 		App: dep.Runtime, Command: j.Command, Env: env, MemoryMB: p.Runtime.MemoryMB, CPUs: p.Runtime.CPUs,
-		Run: strconv.FormatInt(run.ID, 10), Networks: networks,
+		Run: strconv.FormatInt(run.ID, 10), Access: access,
 	}, func(l apphost.LogLine) error {
 		log.line(l.Stream, l.Text)
 		return nil
@@ -415,17 +415,18 @@ func (s *Scheduler) report(ctx context.Context, j store.Job, run store.JobRun, l
 	if run.StartedBy == store.BySchedule && !run.ScheduledFor.IsZero() {
 		when = "The run at " + run.ScheduledFor.In(s.zone(j.Timezone)).Format("15:04") + " " + zoneWord(j.Timezone)
 	}
+	name := s.Store.ProjectName(ctx, j.Project)
 	e := alerts.Event{
-		Key: "job:" + j.Project + ":" + strconv.FormatInt(j.ID, 10), Project: j.Project, Job: j.Name, Deployment: run.Deployment,
-		Link: fmt.Sprintf("/projects/%s/jobs/%d/runs/%d", j.Project, j.ID, run.ID),
+		Key: "job:" + j.Project + ":" + strconv.FormatInt(j.ID, 10), Project: name, Job: j.Name, Deployment: run.Deployment,
+		Link: fmt.Sprintf("/projects/%s/jobs/%d/runs/%d", name, j.ID, run.ID),
 	}
 	if run.Status == store.RunSucceeded {
-		e.Kind, e.Title = alerts.JobRecovered, j.Project+": job "+j.Name+" works again"
+		e.Kind, e.Title = alerts.JobRecovered, name+": job "+j.Name+" works again"
 		e.Summary = when + " succeeded."
 		s.Alerts.Resolve(ctx, e)
 		return
 	}
-	e.Kind, e.Title = alerts.JobFailed, j.Project+": job "+j.Name+" failed"
+	e.Kind, e.Title = alerts.JobFailed, name+": job "+j.Name+" failed"
 	e.Summary = when + " failed after " + took(run.FinishedAt.Sub(run.StartedAt)) + ". " + run.Detail
 	e.Lines = lines
 	s.Alerts.Raise(ctx, e)

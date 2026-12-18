@@ -15,6 +15,14 @@ func (a *API) shared(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, err)
 			return
 		}
+		called, err := a.Store.ProjectNames(r.Context())
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		for i := range rows {
+			rows[i].Projects = namesOf(called, rows[i].Projects)
+		}
 		writeJSON(w, 200, map[string]any{"variables": rows})
 		return
 	}
@@ -32,21 +40,22 @@ func (a *API) shared(w http.ResponseWriter, r *http.Request) {
 		v.Name = req.Name
 		v.Production = slices.Contains(req.Scopes, "production")
 		v.Preview = slices.Contains(req.Scopes, "preview")
-		projects, err := a.Store.Projects(r.Context())
-		if err != nil {
-			a.fail(w, err)
-			return
-		}
-		for _, p := range req.Projects {
-			if !slices.Contains(projects, p) {
+		for _, name := range req.Projects {
+			p, err := a.Store.FindProject(r.Context(), name)
+			if errors.Is(err, store.ErrNotFound) {
 				writeJSON(w, 400, map[string]string{"error": "Choose an existing project."})
 				return
 			}
-			if !slices.Contains(v.Projects, p) {
-				v.Projects = append(v.Projects, p)
+			if err != nil {
+				a.fail(w, err)
+				return
+			}
+			if !slices.Contains(v.Projects, p.Key) {
+				v.Projects = append(v.Projects, p.Key)
 			}
 		}
 		if create || !req.KeepValue {
+			var err error
 			v.Value, err = a.Deployer.Secrets.Seal(req.Value, deploy.SharedBinding(v.Name))
 			if err != nil {
 				a.fail(w, err)

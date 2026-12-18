@@ -54,15 +54,11 @@ func (a *API) createProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": name + " is the dashboard's own address. Choose another name.", "field": "name"})
 		return
 	}
-	if taken, err := a.Store.SubdomainTaken(r.Context(), name); err != nil || taken {
-		if err != nil {
-			a.fail(w, err)
-			return
-		}
+	err := a.Store.CreateProject(r.Context(), store.Project{Name: name})
+	if errors.Is(err, store.ErrTaken) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": name + " is another project's address. Choose another name.", "field": "name"})
 		return
 	}
-	err := a.Store.CreateProject(r.Context(), store.Project{Name: name})
 	if errors.Is(err, store.ErrExists) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "There's already a project called " + name + ".", "field": "name"})
 		return
@@ -84,6 +80,18 @@ func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "that isn't a project name"})
 		return
 	}
+	called := calledName(r)
+	// Deleting can't be undone, so it takes the name the project has now: an
+	// old folder or link must not delete something that has been renamed.
+	if asked := askedName(r); asked != called {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": asked + " is called " + called + " now. Delete it by that name.", "name": called})
+		return
+	}
+	filed, err := a.Store.ActivityName(r.Context(), name)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		a.fail(w, err)
+		return
+	}
 	_, dbErr := a.Store.Database(r.Context(), name)
 	hadDatabase := dbErr == nil
 	buckets, err := a.Store.Buckets(r.Context(), name)
@@ -93,7 +101,7 @@ func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
 	}
 	err = a.Store.DeleteProject(r.Context(), name)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "there's no project called " + name})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "there's no project called " + called})
 		return
 	}
 	if errors.Is(err, store.ErrBuilding) {
@@ -110,7 +118,7 @@ func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if hadDatabase && a.Databases != nil {
 		// A last backup is kept for a while, in case the project comes back.
 		ctx, cancel := work(r)
-		if err := a.Databases.Purge(ctx, name); err != nil {
+		if err := a.Databases.Purge(ctx, name, called); err != nil {
 			a.Log.Warn("remove a deleted project's database", "project", name, "err", err)
 		}
 		cancel()
@@ -134,8 +142,8 @@ func (a *API) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if a.Jobs != nil {
 		a.Jobs.ForgetProject(name)
 	}
-	a.event(r.Context(), name, "Deleted project", "", "")
-	a.Log.Info("project deleted", "project", name)
+	a.event(r.Context(), filed, "Deleted project", "", "")
+	a.Log.Info("project deleted", "project", name, "name", called)
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -6,11 +6,11 @@ description: Give a project its own database. Your app finds it in DATABASE_URL,
 1. **Add it**
 
    ```console
-   $ pier db create
+   $ pier db create --postgres
    ✓ shop has Postgres, with 256 MB of memory: production and preview get a database each.
    ```
 
-   Or open the project's **Database** tab and press **Add Postgres**.
+   Or open the project's **Database** tab, press **Add a database** and choose **Postgres**.
 
 2. **Read `DATABASE_URL` in your app**
 
@@ -48,6 +48,8 @@ description: Give a project its own database. Your app finds it in DATABASE_URL,
    ```
 
 That's all. There's no password to copy, and nothing outside the project can reach the database.
+
+For a small project, [SQLite](/docs/sqlite/) does the same with no server to run, so it takes almost no memory or disk.
 
 ## Two databases to start with
 

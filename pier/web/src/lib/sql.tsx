@@ -4,22 +4,24 @@ import type { ReactNode } from 'react'
 // type (times split into date and time, numbers aligned right, JSON with
 // its keys dimmed), and SQL coloured by keyword, function and string.
 
-const numeric = new Set(['int2', 'int4', 'int8', 'float4', 'float8', 'numeric', 'money', 'oid'])
+const numeric = new Set(['int2', 'int4', 'int8', 'float4', 'float8', 'numeric', 'money', 'oid', 'integer', 'int', 'bigint', 'smallint', 'real', 'float', 'double', 'decimal'])
 const times = new Set(['timestamptz', 'timestamp', 'date', 'time', 'timetz'])
 
-export const isNumeric = (type: string) => numeric.has(type)
+// SQLite has types as their tables say them: decimal(10,2), double precision.
+export const isNumeric = (type: string) => numeric.has(type.split(/[\s(]/)[0])
+export const isBinary = (type: string) => type === 'bytea' || type === 'blob'
 
 // Value is one cell's value in a grid, in one colour: NULL is dimmed, a
 // time is cut to the second, and the full value is in the row's panel.
 export function Value({ value, type }: { value: string | null; type: string }) {
   if (value === null) return <span className="v-null">NULL</span>
   if (type === 'bool') return <>{value === 't' ? 'true' : 'false'}</>
-  if (type === 'bytea') return <span className="v-dim">{binary(value)}</span>
+  if (isBinary(type)) return <span className="v-dim">{binary(value)}</span>
   if (times.has(type)) return <>{value.replace(/\.\d+/, '').replace(/\+00$/, '')}</>
   return <>{value.length > 300 ? value.slice(0, 300) : value}</>
 }
 
-// binary describes a bytea value by its size. pierd sends a long one cut
+// binary describes a bytea or blob value by its size. pierd sends a long one cut
 // short, with its whole size at the end: \x8950…(34538 bytes).
 export function binary(hex: string): string {
   const whole = /…\((\d+) bytes\)$/.exec(hex)

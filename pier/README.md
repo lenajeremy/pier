@@ -107,9 +107,17 @@ pier logs docs --build --deployment abc123
 pier logs docs --follow | tee requests.log
 ```
 
-## Postgres databases
+## Databases
 
-Give a project its own Postgres server from the dashboard's **Database** tab or with `pier db create`. Pier runs Postgres 18 with `pgvector` (`pgvector/pgvector:pg18`) in a container with its data on a Docker volume, on a network only that project's apps and jobs join. Database owners can enable `pgvector` directly with `CREATE EXTENSION vector` (existing `postgres:18-alpine` servers upgrade in place automatically). The server holds any number of databases, each linked to the environments it serves (production, previews, both or neither) and injected as `DATABASE_URL` unless you choose another name. A new server starts with `production` for production and `preview` for previews, so a preview's migrations never touch production's data; link previews to `production` if you want them to share it. Add more with `pier db add NAME --env production --var ANALYTICS_URL`. A variable of the same name that you set yourself wins. Deployments pick up changes when they next start.
+A project has SQLite or Postgres, picked in the dashboard's **Database** tab or with `pier db create --sqlite` / `--postgres`. Both hold any number of databases linked to environments, with the same backups, **Data** and **Query**. An empty Postgres server takes about 45 MB of disk and 45 MB of memory; SQLite takes 8 KB and no memory.
+
+### SQLite
+
+Each database is a file, `sqlite/<project>/<name>/data.db` in the data folder, mounted into the containers it's linked to at `/data/<name>`. Apps get its path as `DATABASE_PATH` and the same as a URL in `DATABASE_URL`. It uses WAL mode, so reading doesn't wait for writing. `pierd` never opens an app's file in its own process: each read, query, backup and restore runs in a short-lived `pierd sqlite-worker` that can't open any other file. Backups are compressed copies taken while the app runs, and a restore replaces the data in place. `pier db query` runs SQL and `pier db pull` saves a copy on your computer. Memory limits, tunnels and external URLs are Postgres's alone, and Pier doesn't convert one into the other.
+
+### Postgres
+
+Give a project its own Postgres server from the dashboard's **Database** tab or with `pier db create --postgres`. Pier runs Postgres 18 with `pgvector` (`pgvector/pgvector:pg18`) in a container with its data on a Docker volume, on a network only that project's apps and jobs join. Database owners can enable `pgvector` directly with `CREATE EXTENSION vector` (existing `postgres:18-alpine` servers upgrade in place automatically). The server holds any number of databases, each linked to the environments it serves (production, previews, both or neither) and injected as `DATABASE_URL` unless you choose another name. A new server starts with `production` for production and `preview` for previews, so a preview's migrations never touch production's data; link previews to `production` if you want them to share it. Add more with `pier db add NAME --env production --var ANALYTICS_URL`. A variable of the same name that you set yourself wins. Deployments pick up changes when they next start.
 
 A server is sized from its memory limit (256 MB default; 128 MB to 4 GB): a quarter for Postgres's cache, modest background workers, JIT off, compressed WAL capped at 256 MB, and lz4 for large values. An idle server uses about 15–30 MB RAM and 40 MB disk. Backups are a zstd-compressed `pg_dump` of each database, run nightly at 03:00 server time, manually (`pier db backup`), before a restore, and before a delete; the last 7 nightly and 10 manual backups are kept in `backups/`. Restores load into a fresh database and swap it in atomically, so a failed restore changes nothing. Deleting a project keeps its final backups for 30 days.
 
@@ -142,7 +150,7 @@ Every deploy receives standard `OTEL_*` variables pointing at `pierd`'s `/otlp/v
 
 ## For coding agents
 
-`pier docs` prints a concise guide offline with no network required: deploying (`pier deploy --project NAME --create`), variables (`pier env set`), Postgres (`pier db`), R2 buckets (`pier storage`), injected env vars, and copy-paste Node/Python examples. Source: [cmd/pier/guide.md](cmd/pier/guide.md). Every command works without a TTY (plain output automatically, `--yes` for deletes, `PIER_SERVER` and `PIER_TOKEN` for auth).
+`pier docs` prints a concise guide offline with no network required: deploying (`pier deploy --project NAME --create`), variables (`pier env set`), renaming and deleting projects (`pier rename`, `pier delete`), SQLite and Postgres (`pier db`), R2 buckets (`pier storage`), injected env vars, and copy-paste Node/Python examples. Source: [cmd/pier/guide.md](cmd/pier/guide.md). Every command works without a TTY (plain output automatically, `--yes` for deletes, `PIER_SERVER` and `PIER_TOKEN` for auth).
 
 ## Building releases & manual installation
 
@@ -175,7 +183,8 @@ api.token                API token (pierd token)
 ssh_host_ed25519_key     SSH host key
 pierd.sock               local socket for git post-receive hooks
 caddy/                   TLS certificates and Caddy storage
-backups/<project>/       zstd pg_dump backups (deleted/ retains final backups 30 days)
+sqlite/<project>/<name>/ SQLite databases (data.db), mounted into their apps
+backups/<project>/       zstd pg_dump and gzipped SQLite backups (deleted/ retains final backups 30 days)
 ```
 
 ## Layout
@@ -189,7 +198,7 @@ internal/store     SQLite persistence
 internal/build     framework detection, Railpack, and Docker builds
 internal/deploy    deployments, rollbacks, and cleanup
 internal/router    embedded Caddy configuration and fallbacks
-internal/database  per-project Postgres lifecycle, backups, and SQL browser
+internal/database  per-project SQLite and Postgres, backups, and SQL browser
 internal/storage   Cloudflare R2 integration and file browser
 internal/telemetry Tempo, Loki, Prometheus, Grafana, and OTLP ingest
 internal/jobs      cron-scheduled project jobs

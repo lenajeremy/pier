@@ -132,7 +132,7 @@ func (a *API) undoRollback(w http.ResponseWriter, r *http.Request) {
 func (a *API) moveProduction(w http.ResponseWriter, r *http.Request, name, id string) bool {
 	err := a.Deployer.SetProduction(r.Context(), name, id)
 	if errors.Is(err, deploy.ErrNotServable) {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": name + " has no deployment " + id + " that built, so it can't serve production."})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": calledName(r) + " has no deployment " + id + " that built, so it can't serve production."})
 		return false
 	}
 	if errors.Is(err, deploy.ErrNotRunning) {

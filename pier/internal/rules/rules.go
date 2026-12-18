@@ -388,7 +388,7 @@ func (w *Watcher) fire(ctx context.Context, r store.Rule, at time.Time, peak flo
 	}
 	w.Log.Info("alert rule fired", "project", r.Project, "rule", r.Name)
 	if w.Alerts != nil && len(r.Channels) > 0 {
-		w.Alerts.Raise(ctx, Fired(r, r.Value, at))
+		w.Alerts.Raise(ctx, Fired(w.named(ctx, r), r.Value, at))
 	}
 }
 
@@ -402,6 +402,13 @@ func (w *Watcher) recover(ctx context.Context, r store.Rule, at time.Time) {
 	}
 	w.Log.Info("alert rule is back", "project", r.Project, "rule", r.Name)
 	if w.Alerts != nil && len(r.Channels) > 0 {
-		w.Alerts.Resolve(ctx, Fixed(r, inc, at))
+		w.Alerts.Resolve(ctx, Fixed(w.named(ctx, r), inc, at))
 	}
+}
+
+// named is a rule with what its project is called now in place of the key
+// it's filed under, for the words of an alert.
+func (w *Watcher) named(ctx context.Context, r store.Rule) store.Rule {
+	r.Project = w.Store.ProjectName(ctx, r.Project)
+	return r
 }

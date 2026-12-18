@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"fmt"
-	"pier/internal/names"
 	"time"
 )
 
@@ -77,7 +76,7 @@ func (s *Store) SaveAddresses(ctx context.Context, address, base string) error {
 // AlignAliases moves generated production and branch addresses at startup,
 // before accepting builds. Deployment IDs and custom domains stay valid.
 func (s *Store) AlignAliases(ctx context.Context, base string) error {
-	aliases, err := s.Aliases(ctx)
+	projects, err := s.AllProjects(ctx)
 	if err != nil {
 		return err
 	}
@@ -86,34 +85,9 @@ func (s *Store) AlignAliases(ctx context.Context, base string) error {
 		return err
 	}
 	defer tx.Rollback()
-	// Production follows the name its owner gave its address, if any.
-	labels := map[string]string{}
-	rows, err := tx.QueryContext(ctx, "SELECT name, subdomain FROM projects WHERE subdomain<>''")
-	if err != nil {
-		return err
-	}
-	for rows.Next() {
-		var name, sub string
-		if err := rows.Scan(&name, &sub); err != nil {
-			rows.Close()
+	for _, p := range projects {
+		if err := alignAliases(ctx, tx, p, base); err != nil {
 			return err
-		}
-		labels[name] = sub
-	}
-	rows.Close()
-	for _, a := range aliases {
-		label := a.Project
-		if sub := labels[a.Project]; sub != "" {
-			label = sub
-		}
-		host := names.Production(label, base)
-		if a.Kind == KindBranch {
-			host = names.Branch(a.Project, a.Branch, base)
-		}
-		if host != a.Host {
-			if _, err = tx.ExecContext(ctx, "UPDATE aliases SET host=? WHERE host=?", host, a.Host); err != nil {
-				return err
-			}
 		}
 	}
 	return tx.Commit()

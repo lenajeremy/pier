@@ -17,7 +17,7 @@ It does the job of a hosting service such as Vercel or Railway, on one machine t
 - **An address for every deploy.** Each build keeps its own link, so you can look at any version at any time.
 - **Previews.** Every branch and pull request gets a working copy of the app before it goes live.
 - **Instant rollbacks.** The last version is still there, so going back takes a second and builds nothing.
-- **Postgres, file storage and scheduled jobs**, added to a project when you need them.
+- **SQLite or Postgres, file storage and scheduled jobs**, added to a project when you need them.
 - **Analytics, logs, traces and alerts**, without sending your visitors' data to anyone else.
 
 ## What you need

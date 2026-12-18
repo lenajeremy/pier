@@ -87,7 +87,7 @@ type Manager struct {
 	// Projects lists the server's projects, for Grafana's data sources, and
 	// GrafanaURL is where Grafana is reached: the dashboard's address and
 	// /grafana/.
-	Projects   func(ctx context.Context) ([]string, error)
+	Projects   func(ctx context.Context) ([]store.Project, error)
 	GrafanaURL string
 	// Apps lists the running app containers, and OpenLogs follows one's
 	// output from a time (Docker's since), for FollowLogs.

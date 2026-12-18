@@ -46,6 +46,11 @@ func (m *Manager) Externals(ctx context.Context, project string) ([]ExternalView
 // role of its own that acts as the database's role once connected, so what
 // it makes belongs to the database. It returns the URL, password and all.
 func (m *Manager) CreateExternal(ctx context.Context, project, database, by string) (store.External, string, error) {
+	if lite, err := m.isSQLite(ctx, project); err != nil {
+		return store.External{}, "", err
+	} else if lite {
+		return store.External{}, "", ErrNoServer
+	}
 	if m.External == "" {
 		return store.External{}, "", ErrNoExternals
 	}

@@ -68,13 +68,13 @@ func (a *API) serverSettings(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		projects, err := a.Store.Projects(ctx)
+		projects, err := a.Store.AllProjects(ctx)
 		if err != nil {
 			a.fail(w, err)
 			return
 		}
 		for _, p := range projects {
-			if p+"."+next.Base == next.Address {
+			if p.Name+"."+next.Base == next.Address || p.Label()+"."+next.Base == next.Address {
 				writeJSON(w, 409, map[string]string{"error": "That dashboard address belongs to a project."})
 				return
 			}

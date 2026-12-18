@@ -22,7 +22,8 @@ func TestRows(t *testing.T) {
 		{ID: "a7e2f0", Project: "blog", Branch: "feat-tags", Status: store.Building},   // a first push, building
 		{ID: "2b71e0", Project: "docs", Branch: "main", Status: store.Ready},
 	}
-	got := Rows(aliases, latest, domain, "main")
+	projects := []store.Project{{Key: "blog", Name: "blog"}, {Key: "docs", Name: "docs"}}
+	got := Rows(projects, aliases, latest, domain, "main")
 	want := []Row{
 		{Address: "blog.pier.localhost", Project: "blog", Kind: store.KindProduction, Deployment: "8f3a2c", Branch: "main", Status: Live},
 		{Address: "feat-search--blog.pier.localhost", Project: "blog", Kind: store.KindBranch, Deployment: "d00d11", Branch: "feat-search", Status: Building},
@@ -36,8 +37,21 @@ func TestRows(t *testing.T) {
 }
 
 func TestFirstPushToProduction(t *testing.T) {
-	got := Rows(nil, []store.Deployment{{ID: "9a0f31", Project: "api", Branch: "main", Status: store.Building}}, domain, "main")
+	got := Rows([]store.Project{{Key: "api", Name: "api"}}, nil, []store.Deployment{{ID: "9a0f31", Project: "api", Branch: "main", Status: store.Building}}, domain, "main")
 	if len(got) != 1 || got[0].Address != "api.pier.localhost" || got[0].Status != Building || got[0].Kind != store.KindProduction {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+// A renamed project's rows carry its name, and an address that doesn't exist
+// yet is the one it will have: the new name's, or the one its owner chose.
+func TestRowsOfARenamedProject(t *testing.T) {
+	projects := []store.Project{{Key: "blog", Name: "journal", Subdomain: "read"}}
+	got := Rows(projects, nil, []store.Deployment{
+		{ID: "9a0f31", Project: "blog", Branch: "main", Status: store.Building},
+		{ID: "e04b91", Project: "blog", Branch: "fix-rss", Status: store.Failed},
+	}, domain, "main")
+	if len(got) != 2 || got[0].Address != "read.pier.localhost" || got[1].Address != "fix-rss--journal.pier.localhost" || got[0].Project != "journal" || got[1].Project != "journal" {
 		t.Fatalf("got %+v", got)
 	}
 }

@@ -30,7 +30,7 @@ func TestRollbackToAStoppedServerDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if err := st.EnsureProject(ctx, "shop"); err != nil {
+	if _, err := st.EnsureProject(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
 	caddy := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) }))

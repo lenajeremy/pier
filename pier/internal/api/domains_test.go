@@ -30,7 +30,7 @@ func TestCustomDomainLifecycle(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	for _, p := range []string{"blog", "docs"} {
-		if err := st.EnsureProject(ctx, p); err != nil {
+		if _, err := st.EnsureProject(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -165,7 +165,7 @@ func TestCustomDomainCannotBeUnderASavedBaseDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if err := st.EnsureProject(ctx, "blog"); err != nil {
+	if _, err := st.EnsureProject(ctx, "blog"); err != nil {
 		t.Fatal(err)
 	}
 	dep := &deploy.Deployer{Store: st, Domain: "pier.localhost", PierHost: "pier.localhost"}

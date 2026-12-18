@@ -293,7 +293,7 @@ export function Domains({ project, now }: { project: string; now: number }) {
             note={
               data.default_host.split('.')[0] === project
                 ? "The address from your base domain. It can't be removed, but its name can change."
-                : `The address from your base domain, renamed from ${project}. Previews keep the project's name.`
+                : `An address of its own, under your base domain. Previews go by ${project}.`
             }
             live={data.deployed && (!data.https || data.default_tls)}
             actions={

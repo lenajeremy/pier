@@ -46,9 +46,11 @@ func (m *Manager) check(ctx context.Context) {
 		return
 	}
 	for _, d := range all {
-		m.keepUp(ctx, d)
-		m.upgrade(ctx, d.Project)
-		m.upgradeImage(ctx, d)
+		if d.Engine != store.SQLite {
+			m.keepUp(ctx, d)
+			m.upgrade(ctx, d.Project)
+			m.upgradeImage(ctx, d)
+		}
 		dbs, err := m.Store.ProjectDatabases(ctx, d.Project)
 		if err != nil {
 			continue
@@ -107,10 +109,11 @@ func (m *Manager) keepUp(ctx context.Context, d store.Database) {
 		m.open[d.Project] = false
 		m.mu.Unlock()
 		if wasOpen && m.Alerts != nil {
+			name := m.Store.ProjectName(ctx, d.Project)
 			m.Alerts.Resolve(ctx, alerts.Event{
-				Kind: alerts.DatabaseRecovered, Key: "database:" + d.Project, Project: d.Project,
-				Title: d.Project + ": the database is answering again", Summary: "Postgres accepts connections again.",
-				Link: "/projects/" + d.Project + "/database",
+				Kind: alerts.DatabaseRecovered, Key: "database:" + d.Project, Project: name,
+				Title: name + ": the database is answering again", Summary: "Postgres accepts connections again.",
+				Link: "/projects/" + name + "/database",
 			})
 		}
 		return
@@ -123,11 +126,12 @@ func (m *Manager) keepUp(ctx context.Context, d store.Database) {
 	m.mu.Unlock()
 	m.Log.Warn("database problem", "project", d.Project, "problem", problem)
 	if raise && m.Alerts != nil {
+		name := m.Store.ProjectName(ctx, d.Project)
 		m.Alerts.Raise(ctx, alerts.Event{
-			Kind: alerts.DatabaseDown, Key: "database:" + d.Project, Project: d.Project,
-			Title:   d.Project + ": the database isn't answering",
+			Kind: alerts.DatabaseDown, Key: "database:" + d.Project, Project: name,
+			Title:   name + ": the database isn't answering",
 			Summary: fmt.Sprintf("Postgres missed %d checks in a row, a minute apart: %s.", DownAfter, problem),
-			Link:    "/projects/" + d.Project + "/database",
+			Link:    "/projects/" + name + "/database",
 		})
 	}
 }
@@ -188,31 +192,33 @@ func (m *Manager) reportBackup(ctx context.Context, project string, err error) {
 	if m.Alerts == nil {
 		return
 	}
-	e := alerts.Event{Key: "backup:" + project, Project: project, Link: "/projects/" + project + "/database"}
+	name := m.Store.ProjectName(ctx, project)
+	e := alerts.Event{Key: "backup:" + project, Project: name, Link: "/projects/" + name + "/database"}
 	if err != nil {
-		e.Kind, e.Title = alerts.BackupFailed, project+": the nightly database backup failed"
+		e.Kind, e.Title = alerts.BackupFailed, name+": the nightly database backup failed"
 		e.Summary = sentence(err) + " Pier tries again in an hour."
 		m.Alerts.Raise(ctx, e)
 		return
 	}
-	e.Kind, e.Title, e.Summary = alerts.BackupRecovered, project+": the nightly database backup worked again", "A backup was made and kept."
+	e.Kind, e.Title, e.Summary = alerts.BackupRecovered, name+": the nightly database backup worked again", "A backup was made and kept."
 	m.Alerts.Resolve(ctx, e)
 }
 
 // sweepDeleted removes what deleted projects left behind once it's older
 // than KeepDeleted.
 func (m *Manager) sweepDeleted() {
-	dir := filepath.Join(m.Backups, "deleted")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		info, err := e.Info()
-		if err != nil || m.now().Sub(info.ModTime()) < KeepDeleted {
+	for _, dir := range []string{filepath.Join(m.Backups, "deleted"), filepath.Join(m.Files, leftFolder)} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		os.RemoveAll(filepath.Join(dir, e.Name()))
+		for _, e := range entries {
+			info, err := e.Info()
+			if err != nil || m.now().Sub(info.ModTime()) < KeepDeleted {
+				continue
+			}
+			os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
 	}
 }
 

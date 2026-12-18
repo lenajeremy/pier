@@ -39,9 +39,10 @@ Everything is in `/var/lib/pier`:
 | `secret.key` | What your variables are encrypted with. Without it they can't be read. |
 | `deployments/` | The built files of static sites |
 | `logs/` | Build logs |
+| `sqlite/` | SQLite databases |
 | `backups/` | Database backups |
 
-Databases themselves are in Docker volumes.
+Postgres databases are in Docker volumes. To copy a SQLite database, use `pier db pull` or a backup: the file on its own can miss the newest changes.
 
 ## Check that Pier is running
 

@@ -1,4 +1,5 @@
-// Package database gives projects Postgres. Each project that has it gets
+// Package database gives projects a database: Postgres, or SQLite for a
+// small one (sqlite.go). Each project that has Postgres gets
 // its own Postgres server in a container, on a network only that project's
 // apps share, with its data on a Docker volume. The server holds any number
 // of databases, each linked to the environments it serves and the variable
@@ -58,6 +59,12 @@ const (
 // DefaultVariable is what a database is given to apps as, unless it says.
 const DefaultVariable = "DATABASE_URL"
 
+// firstDatabases are the databases a project starts with.
+var firstDatabases = []store.ProjectDatabase{
+	{Name: productionName, Environments: []string{store.TargetProduction}, Variable: DefaultVariable},
+	{Name: previewName, Environments: []string{store.TargetPreview}, Variable: DefaultVariable},
+}
+
 // Port is the port Postgres listens on, on the project's network.
 const Port = "5432"
 
@@ -96,8 +103,10 @@ type Manager struct {
 	Store   *store.Store
 	Box     *secrets.Box // seals the passwords
 	Host    *apphost.Host
-	Backups string // where backups are kept: one folder per project, and deleted/
-	Image   string // Image, unless a test says otherwise
+	Backups string   // where backups are kept: one folder per project, and deleted/
+	Files   string   // where SQLite databases are kept: a folder per project, and one in it per database
+	Worker  []string // the command that works on one; nil is this program's own (sqlite_worker.go)
+	Image   string   // Image, unless a test says otherwise
 	Log     *slog.Logger
 	Alerts  Alerter
 	Offsite Offsite
@@ -116,6 +125,14 @@ type Manager struct {
 
 // ErrNone means the project has no database.
 var ErrNone = errors.New("this project has no database")
+
+// ErrNoServer means what was asked needs a server, and the project has
+// SQLite.
+var ErrNoServer = errors.New("this project has SQLite, which is a file with no server to connect to")
+
+// ErrOtherEngine means a backup is SQLite's and the project has Postgres,
+// or the other way round.
+var ErrOtherEngine = errors.New("that backup is of another kind of database, so it can't be restored here; download it instead")
 
 // ErrNoDatabase means the project's server has no database by that name.
 var ErrNoDatabase = errors.New("there's no database by that name")
@@ -230,10 +247,7 @@ func (m *Manager) Create(ctx context.Context, project string, memoryMB int, by s
 		undo()
 		return err
 	}
-	for _, first := range []store.ProjectDatabase{
-		{Name: productionName, Environments: []string{store.TargetProduction}, Variable: DefaultVariable},
-		{Name: previewName, Environments: []string{store.TargetPreview}, Variable: DefaultVariable},
-	} {
+	for _, first := range firstDatabases {
 		if err := m.add(ctx, project, first, by); err != nil {
 			undo()
 			return err
@@ -314,12 +328,25 @@ func (m *Manager) add(ctx context.Context, project string, d store.ProjectDataba
 	if err != nil {
 		return err
 	}
-	if err := m.makeDatabase(ctx, project, d.Name, pass); err != nil {
+	lite, err := m.isSQLite(ctx, project)
+	if err != nil {
+		return err
+	}
+	if lite {
+		sealed, err = "", m.makeFile(ctx, project, d.Name)
+	} else {
+		err = m.makeDatabase(ctx, project, d.Name, pass)
+	}
+	if err != nil {
 		return err
 	}
 	d.Project, d.Password, d.CreatedAt, d.CreatedBy = project, sealed, m.now(), by
 	if _, err := m.Store.AddProjectDatabase(ctx, d); err != nil {
-		m.dropDatabase(context.WithoutCancel(ctx), project, d.Name, nil)
+		if lite {
+			m.removeFiles(project, d.Name)
+		} else {
+			m.dropDatabase(context.WithoutCancel(ctx), project, d.Name, nil)
+		}
 		return err
 	}
 	return nil
@@ -338,14 +365,25 @@ func targets(envs []string) []string {
 
 // clash finds another database that already gives one of these
 // environments the same variable.
-func clash(all []store.ProjectDatabase, name, variable string, envs []string) error {
+func clash(all []store.ProjectDatabase, name, variable string, envs []string, lite bool) error {
+	given := func(v string) []string {
+		if lite {
+			return []string{v, pathVariable(v)}
+		}
+		return []string{v}
+	}
 	for _, o := range all {
-		if o.Name == name || o.Variable != variable {
+		if o.Name == name {
 			continue
 		}
-		for _, e := range envs {
-			if o.Serves(e) {
-				return fmt.Errorf("%s gets its %s from %s already; pick another variable", e, variable, o.Name)
+		for _, v := range given(variable) {
+			if !slices.Contains(given(o.Variable), v) {
+				continue
+			}
+			for _, e := range envs {
+				if o.Serves(e) {
+					return fmt.Errorf("%s gets its %s from %s already; pick another variable", e, v, o.Name)
+				}
 			}
 		}
 	}
@@ -373,9 +411,8 @@ func (m *Manager) AddDatabase(ctx context.Context, project string, spec Spec, by
 	if !variableName.MatchString(spec.Variable) {
 		return errors.New("a variable is capital letters, digits and underscores, starting with a letter")
 	}
-	if _, err := m.Store.Database(ctx, project); errors.Is(err, store.ErrNotFound) {
-		return ErrNone
-	} else if err != nil {
+	lite, err := m.isSQLite(ctx, project)
+	if err != nil {
 		return err
 	}
 	unlock := m.lock(project)
@@ -386,10 +423,10 @@ func (m *Manager) AddDatabase(ctx context.Context, project string, spec Spec, by
 	}
 	for _, o := range all {
 		if o.Name == spec.Name {
-			return fmt.Errorf("%s already has a database called %s", project, spec.Name)
+			return fmt.Errorf("%s already has a database called %s", m.Store.ProjectName(ctx, project), spec.Name)
 		}
 	}
-	if err := clash(all, spec.Name, spec.Variable, spec.Environments); err != nil {
+	if err := clash(all, spec.Name, spec.Variable, spec.Environments, lite); err != nil {
 		return err
 	}
 	if err := m.add(ctx, project, store.ProjectDatabase{Name: spec.Name, Environments: spec.Environments, Variable: spec.Variable}, by); err != nil {
@@ -433,11 +470,15 @@ func (m *Manager) LinkDatabase(ctx context.Context, project, name string, envs [
 	if !variableName.MatchString(variable) {
 		return errors.New("a variable is capital letters, digits and underscores, starting with a letter")
 	}
+	lite, err := m.isSQLite(ctx, project)
+	if err != nil {
+		return err
+	}
 	all, err := m.Store.ProjectDatabases(ctx, project)
 	if err != nil {
 		return err
 	}
-	if err := clash(all, name, variable, envs); err != nil {
+	if err := clash(all, name, variable, envs, lite); err != nil {
 		return err
 	}
 	if err := m.Store.LinkProjectDatabase(ctx, project, name, envs, variable); err != nil {
@@ -462,6 +503,10 @@ func (m *Manager) DropDatabase(ctx context.Context, project, name, by string) er
 	}
 	unlock := m.lock(project)
 	defer unlock()
+	lite, err := m.isSQLite(ctx, project)
+	if err != nil {
+		return err
+	}
 	externals, err := m.Store.Externals(ctx, project)
 	if err != nil {
 		return err
@@ -472,7 +517,12 @@ func (m *Manager) DropDatabase(ctx context.Context, project, name, by string) er
 			roles = append(roles, e.Role)
 		}
 	}
-	if err := m.dropDatabase(ctx, project, d.Name, roles); err != nil {
+	if lite {
+		err = m.removeFiles(project, d.Name)
+	} else {
+		err = m.dropDatabase(ctx, project, d.Name, roles)
+	}
+	if err != nil {
 		return err
 	}
 	if err := m.Store.DeleteProjectDatabase(ctx, project, d.Name); err != nil {
@@ -566,6 +616,10 @@ func (m *Manager) Status(ctx context.Context, project string) (Status, error) {
 	for _, p := range all {
 		st.Databases = append(st.Databases, DatabaseStatus{ProjectDatabase: p})
 	}
+	if d.Engine == store.SQLite {
+		m.fileStatus(&st)
+		return st, nil
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if st.Container, err = m.Host.PostgresState(ctx, project); err != nil {
@@ -632,6 +686,9 @@ func (m *Manager) SetMemory(ctx context.Context, project string, memoryMB int, b
 	if err != nil {
 		return err
 	}
+	if d.Engine == store.SQLite {
+		return ErrNoServer
+	}
 	if d.MemoryMB == memoryMB {
 		return nil
 	}
@@ -674,6 +731,9 @@ func (m *Manager) Restart(ctx context.Context, project, by string) error {
 	if err != nil {
 		return err
 	}
+	if d.Engine == store.SQLite {
+		return ErrNoServer
+	}
 	if err := m.recreate(ctx, d); err != nil {
 		return err
 	}
@@ -684,10 +744,12 @@ func (m *Manager) Restart(ctx context.Context, project, by string) error {
 // Delete removes a project's database for good, after a last backup, which
 // is kept with the project's other backups.
 func (m *Manager) Delete(ctx context.Context, project, by string) error {
-	if _, err := m.Store.Database(ctx, project); errors.Is(err, store.ErrNotFound) {
-		return ErrNone
-	} else if err != nil {
+	lite, err := m.isSQLite(ctx, project)
+	if err != nil {
 		return err
+	}
+	if lite {
+		return m.deleteFiles(ctx, project, by)
 	}
 	if st, err := m.Host.PostgresState(ctx, project); err == nil && st.State == "running" {
 		if _, err := m.BackupAll(ctx, project, store.BackupBeforeDelete, by); err != nil {
@@ -724,11 +786,14 @@ func (m *Manager) names(ctx context.Context, project string) ([]string, error) {
 
 // Purge is for a project that is being deleted: its rows are gone already.
 // It makes a last backup if the server runs, moves the project's backups
-// to deleted/, where they're kept for KeepDeleted, and removes the server
-// and its data.
-func (m *Manager) Purge(ctx context.Context, project string) error {
+// to deleted/, where they're kept for KeepDeleted under name, what the
+// project was called, and removes the server and its data.
+func (m *Manager) Purge(ctx context.Context, project, name string) error {
 	unlock := m.lock(project)
 	defer unlock()
+	if m.Files != "" && exists(filepath.Join(m.Files, project)) {
+		return m.purgeFiles(ctx, project, name)
+	}
 	st, err := m.Host.PostgresState(ctx, project)
 	if err != nil {
 		return err
@@ -736,14 +801,9 @@ func (m *Manager) Purge(ctx context.Context, project string) error {
 	if st.State == "missing" {
 		return m.Host.RemovePostgres(ctx, project, true)
 	}
-	dir := filepath.Join(m.Backups, "deleted", project+"-"+m.now().UTC().Format("20060102-150405"))
-	if old := m.projectDir(project); exists(old) {
-		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-			return err
-		}
-		if err := os.Rename(old, dir); err != nil {
-			return err
-		}
+	dir, err := m.keepBackups(project, name)
+	if err != nil {
+		return err
 	}
 	if st.State == "running" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -760,6 +820,21 @@ func (m *Manager) Purge(ctx context.Context, project string) error {
 		}
 	}
 	return m.Host.RemovePostgres(ctx, project, true)
+}
+
+// keepBackups moves a deleted project's backups to deleted/, and says where
+// its last ones go.
+func (m *Manager) keepBackups(project, name string) (string, error) {
+	dir := filepath.Join(m.Backups, "deleted", name+"-"+m.now().UTC().Format("20060102-150405"))
+	if old := m.projectDir(project); exists(old) {
+		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+			return "", err
+		}
+		if err := os.Rename(old, dir); err != nil {
+			return "", err
+		}
+	}
+	return dir, nil
 }
 
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
@@ -805,7 +880,7 @@ func (m *Manager) DeleteBackup(ctx context.Context, project string, id int64, by
 	return b, nil
 }
 
-// Backup dumps one of a project's databases to a file on this server,
+// Backup copies one of a project's databases to a file on this server,
 // compressed, sends it offsite if that's set up, and removes the oldest
 // backups of the same kind beyond the number kept.
 func (m *Manager) Backup(ctx context.Context, project, database, reason, by string) (store.Backup, error) {
@@ -844,9 +919,20 @@ func (m *Manager) backup(ctx context.Context, project, database, reason, by stri
 	}
 	b.ID = id
 	b.File = fmt.Sprintf("%d-%s.dump", id, b.StartedAt.UTC().Format("20060102-150405"))
+	lite, err := m.isSQLite(ctx, project)
+	if lite {
+		b.Engine, b.File = store.SQLite, strings.TrimSuffix(b.File, ".dump")+store.SQLiteBackup
+	}
 	dir := m.projectDir(project)
-	err = os.MkdirAll(dir, 0o700)
 	if err == nil {
+		err = os.MkdirAll(dir, 0o700)
+	}
+	if err == nil && lite {
+		// What's there is kept before it's replaced or deleted, even if
+		// it's too damaged for SQLite to read.
+		last := reason == store.BackupBeforeRestore || reason == store.BackupBeforeDelete
+		b.Bytes, err = m.copyTo(ctx, project, database, filepath.Join(dir, b.File), last)
+	} else if err == nil {
 		b.Bytes, err = m.dump(ctx, project, database, filepath.Join(dir, b.File))
 	}
 	b.FinishedAt = m.now()
@@ -966,12 +1052,29 @@ func (m *Manager) Restore(ctx context.Context, project string, id int64, by stri
 		return fmt.Errorf("the backup's file is gone: %w", err)
 	}
 	defer f.Close()
+	lite, err := m.isSQLite(ctx, project)
+	if err != nil {
+		return err
+	}
+	if (b.Engine == store.SQLite) != lite {
+		return ErrOtherEngine
+	}
 	db := b.Database
 	if _, err := m.Store.ProjectDatabase(ctx, project, db); err != nil || !sqlName.MatchString(db) {
 		return fmt.Errorf("%s isn't on the server any more, so its backup can't be restored", db)
 	}
 	if _, err := m.backup(ctx, project, db, store.BackupBeforeRestore, by); err != nil {
 		return fmt.Errorf("the backup before restoring failed, so nothing changed: %w", err)
+	}
+	restored := func() {
+		m.Store.RecordEvent(context.WithoutCancel(ctx), project, "Restored the database "+db, "From the backup of "+b.StartedAt.UTC().Format("2 January 2006, 15:04 UTC"), "", by)
+	}
+	if lite {
+		if err := m.restoreCopy(ctx, project, db, f); err != nil {
+			return fmt.Errorf("the restore failed, so nothing changed: %w", err)
+		}
+		restored()
+		return nil
 	}
 	fresh, old := db+"_restoring", db+"_replaced"
 	cleanup := func() {
@@ -1009,7 +1112,7 @@ func (m *Manager) Restore(ctx context.Context, project string, id int64, by stri
 		cleanup()
 		return fmt.Errorf("the restore couldn't swap the databases, so nothing changed: %w", err)
 	}
-	m.Store.RecordEvent(context.WithoutCancel(ctx), project, "Restored the database "+db, "From the backup of "+b.StartedAt.UTC().Format("2 January 2006, 15:04 UTC"), "", by)
+	restored()
 	return nil
 }
 
@@ -1026,40 +1129,51 @@ func sentence(err error) string {
 }
 
 // For is a deployment's database variables, as the deployer asks for
-// them: those of every database linked to its target, and the network its
-// container must join to reach them. None when the project has no server.
-func (m *Manager) For(ctx context.Context, project, target string) ([]string, string, error) {
-	if _, err := m.Store.Database(ctx, project); errors.Is(err, store.ErrNotFound) {
-		return nil, "", nil
+// them: those of every database linked to its target, and what its
+// container needs to reach them. None when the project has no database.
+func (m *Manager) For(ctx context.Context, project, target string) ([]string, apphost.Access, error) {
+	var access apphost.Access
+	lite, err := m.isSQLite(ctx, project)
+	if errors.Is(err, ErrNone) {
+		return nil, access, nil
 	} else if err != nil {
-		return nil, "", err
+		return nil, access, err
 	}
 	all, err := m.Store.ProjectDatabases(ctx, project)
 	if err != nil {
-		return nil, "", err
+		return nil, access, err
 	}
 	var env []string
 	for _, d := range all {
 		if !d.Serves(target) {
 			continue
 		}
+		if lite {
+			mount, err := m.mount(project, d.Name)
+			if err != nil {
+				return nil, access, err
+			}
+			access.Mounts = append(access.Mounts, mount)
+			env = append(env, d.Variable+"=file:"+appPath(d.Name), pathVariable(d.Variable)+"="+appPath(d.Name))
+			continue
+		}
 		u, err := m.urlFor(d)
 		if err != nil {
-			return nil, "", err
+			return nil, access, err
 		}
 		env = append(env, d.Variable+"="+u)
 	}
-	if len(env) == 0 {
-		return nil, "", nil
+	if len(env) > 0 && !lite {
+		access.Networks = []string{m.Host.ProjectNetwork(project)}
 	}
-	return env, m.Host.ProjectNetwork(project), nil
+	return env, access, nil
 }
 
 // Secrets are a project's database passwords and the addresses that hold
 // them, which a viewer must never see.
 func (m *Manager) Secrets(ctx context.Context, project string) ([]string, error) {
 	d, err := m.Store.Database(ctx, project)
-	if errors.Is(err, store.ErrNotFound) {
+	if errors.Is(err, store.ErrNotFound) || d.Engine == store.SQLite {
 		return nil, nil
 	}
 	if err != nil {

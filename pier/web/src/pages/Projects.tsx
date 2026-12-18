@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import type { ProjectSummary, Session } from '../lib/api'
 import { short } from '../lib/format'
 import { Link, navigate } from '../lib/router'
-import { Branch, Check, Copy, Rows, Settings, Terminal, Visit } from '../components/Icons'
+import { Branch, Check, Copy, Pencil, Rows, Settings, Terminal, Trash, Visit } from '../components/Icons'
 import { Menu } from '../components/Menu'
 import { ProjectMark } from '../components/ProjectMark'
-import { copy } from '../components/Toast'
+import { DeleteDialog, RenameDialog } from '../components/ProjectDialogs'
+import { copy, toast } from '../components/Toast'
 import { PageHeading, Paging, SearchField, statusWord, usePaged, When } from '../components/ui'
 import { StatusFlaps } from '../flap/Flaps'
 import { Gate, useRole, viewerCant } from '../lib/role'
@@ -14,9 +15,16 @@ const PAGE = 20
 
 // Projects is the home: every project with what it's serving, or, before
 // the first deploy, the getting-started checklist (B2).
-export function Projects({ session, projects, now }: { session: Session; projects: ProjectSummary[]; now: number }) {
+export function Projects({ session, projects, now, onChanged }: {
+  session: Session
+  projects: ProjectSummary[]
+  now: number
+  onChanged: () => void
+}) {
   const { change } = useRole()
   const [query, setQuery] = useState('')
+  // The dialog a row's menu opened, and the project it's for.
+  const [open, setOpen] = useState<{ what: 'rename' | 'delete'; p: ProjectSummary } | null>(null)
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
     return projects.filter((p) => !q || p.name.includes(q) || p.address.includes(q))
@@ -37,7 +45,7 @@ export function Projects({ session, projects, now }: { session: Session; project
       <div className="stack">
         <div className="panel">
           {paged.shown.map((p) => (
-            <ProjectRow key={p.name} p={p} now={now} />
+            <ProjectRow key={p.name} p={p} now={now} change={change} onOpen={(what) => setOpen({ what, p })} />
           ))}
           {shown.length === 0 && (
             <div className="t-empty">
@@ -50,11 +58,40 @@ export function Projects({ session, projects, now }: { session: Session; project
         </div>
         <Paging paged={paged} noun="project" />
       </div>
+      {open?.what === 'rename' && (
+        <RenameDialog
+          project={open.p.name}
+          address={open.p.address}
+          onClose={() => setOpen(null)}
+          onDone={(r) => {
+            setOpen(null)
+            onChanged()
+            toast(`${open.p.name} is called ${r.name} now`)
+          }}
+        />
+      )}
+      {open?.what === 'delete' && (
+        <DeleteDialog
+          project={open.p.name}
+          address={open.p.address}
+          onClose={() => setOpen(null)}
+          onDone={() => {
+            setOpen(null)
+            onChanged()
+            toast(`Deleted ${open.p.name}`)
+          }}
+        />
+      )}
     </main>
   )
 }
 
-function ProjectRow({ p, now }: { p: ProjectSummary; now: number }) {
+function ProjectRow({ p, now, change, onOpen }: {
+  p: ProjectSummary
+  now: number
+  change: boolean
+  onOpen: (what: 'rename' | 'delete') => void
+}) {
   // What the project serves, or its newest build if nothing is live yet.
   const d = p.production ?? p.latest
   const page = `/projects/${p.name}`
@@ -99,6 +136,14 @@ function ProjectRow({ p, now }: { p: ProjectSummary; now: number }) {
             { label: 'Copy address', icon: <Copy />, onSelect: () => copy(p.url) },
             { label: 'Logs', icon: <Rows />, to: page + '/logs' },
             { label: 'Settings', icon: <Settings size={16} color="#A3ABBE" />, to: page + '/settings' },
+            // A viewer's menu has only what looks.
+            ...(change
+              ? [
+                  { label: 'Rename', icon: <Pencil />, onSelect: () => onOpen('rename') },
+                  'separator' as const,
+                  { label: 'Delete', icon: <Trash />, danger: true, onSelect: () => onOpen('delete') },
+                ]
+              : []),
           ]}
         />
       </span>

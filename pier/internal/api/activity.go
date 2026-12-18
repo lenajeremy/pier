@@ -8,10 +8,25 @@ import (
 
 func (a *API) activity(w http.ResponseWriter, r *http.Request) {
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	es, err := a.Store.Events(r.Context(), r.URL.Query().Get("project"), before)
+	// A project that's gone left its activity under its name.
+	project := r.URL.Query().Get("project")
+	if p, err := a.Store.FindProject(r.Context(), project); err == nil {
+		project = p.Key
+	}
+	es, err := a.Store.Events(r.Context(), project, before)
 	if err != nil {
 		a.fail(w, err)
 		return
+	}
+	called, err := a.Store.ProjectNames(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	for i := range es {
+		if n := called[es[i].Project]; n != "" {
+			es[i].Project = n
+		}
 	}
 	writeJSON(w, 200, map[string]any{"events": es})
 }

@@ -155,6 +155,7 @@ func (a *API) routes() []route {
 		{"POST /api/projects", member, "create projects", a.createProject},
 		{"DELETE /api/projects/{project}", member, "delete projects", a.deleteProject},
 		{"PUT /api/projects/{project}/settings", member, "change a project's settings", a.saveSettings},
+		{"PUT /api/projects/{project}/name", member, "rename projects", a.renameProject},
 		{"PUT /api/projects/{project}/address", member, "change a project's address", a.setAddress},
 		{"POST /api/projects/{project}/deployments", member, "deploy", a.upload},
 		{"POST /api/projects/{project}/redeploy", member, "redeploy", a.redeploy},
@@ -173,6 +174,7 @@ func (a *API) routes() []route {
 		{"GET /api/projects/{project}/database/tables", member, "browse a database's data", a.databaseTables},
 		{"GET /api/projects/{project}/database/tables/{schema}/{table}", member, "browse a database's data", a.databaseRows},
 		{"POST /api/projects/{project}/database/query", member, "run queries", a.runQuery},
+		{"GET /api/projects/{project}/database/copy", member, "download databases", a.copyDatabase},
 		{"GET /api/projects/{project}/database/tunnel", member, "connect to databases", a.databaseTunnel},
 		{"POST /api/projects/{project}/database", member, "add databases", a.createDatabase},
 		{"PUT /api/projects/{project}/database", member, "change databases", a.changeDatabase},
@@ -266,6 +268,12 @@ func (a *API) guard(rt route) http.Handler {
 			if !rt.access.allows(role) {
 				refuse(w, rt, role)
 				return
+			}
+			if r.PathValue("project") != "" {
+				var ok bool
+				if r, ok = a.resolveProject(w, r); !ok {
+					return
+				}
 			}
 			rt.handler(w, r)
 		}))

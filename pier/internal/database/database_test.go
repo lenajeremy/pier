@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -215,13 +216,14 @@ func TestPostgresLifecycle(t *testing.T) {
 	if err := m.Create(ctx, project, 128, "Ada"); err == nil {
 		t.Fatal("a second server was made")
 	}
-	env, network, err := m.For(ctx, project, store.TargetProduction)
+	env, access, err := m.For(ctx, project, store.TargetProduction)
 	prod := vars(t, env, err)["DATABASE_URL"]
 	if !strings.HasPrefix(prod, "postgres://production:") || !strings.HasSuffix(prod, "@postgres:5432/production?sslmode=disable") || len(env) != 1 {
 		t.Fatalf("production's variables %v", env)
 	}
-	if network != host.ProjectNetwork(project) {
-		t.Fatalf("network %q", network)
+	network := host.ProjectNetwork(project)
+	if !slices.Equal(access.Networks, []string{network}) || len(access.Mounts) != 0 {
+		t.Fatalf("access %+v", access)
 	}
 
 	// An app on the project's network reaches it by DATABASE_URL. The
@@ -453,10 +455,10 @@ func TestUpgradeLegacyImageToPgvector(t *testing.T) {
 	if err := m.Create(ctx, project, 128, "Ada"); err != nil {
 		t.Fatal("create legacy:", err)
 	}
-	env, network, err := m.For(ctx, project, store.TargetProduction)
+	env, _, err := m.For(ctx, project, store.TargetProduction)
 	prod := vars(t, env, err)["DATABASE_URL"]
 	app := func(sql string) (string, error) {
-		out, err := exec.Command("docker", "run", "--rm", "--network", network, legacyImage, "psql", prod, "-Atqc", sql).CombinedOutput()
+		out, err := exec.Command("docker", "run", "--rm", "--network", host.ProjectNetwork(project), legacyImage, "psql", prod, "-Atqc", sql).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
 	if out, err := app(`CREATE TABLE notes (id serial PRIMARY KEY, body text); INSERT INTO notes(body) VALUES ('kept')`); err != nil {

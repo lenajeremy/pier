@@ -18,31 +18,41 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"text/tabwriter"
 	"time"
 )
 
-const dbHelp = `A project's Postgres. Its server holds any number of databases, each given to
-the environments it's linked to; apps on Pier get them on their own, as DATABASE_URL
+const dbHelp = `A project's database: SQLite, files that take no memory and suit a small project,
+or Postgres, a server of its own. It holds any number of databases, each given to the
+environments it's linked to; apps on Pier get them on their own, as DATABASE_URL
 unless you say otherwise. These commands are for you.
 
-  pier db [PROJECT]                    the server and its databases
-  pier db create [PROJECT]             start the server, with "production" for production
-                                       and "preview" for previews (--memory 128|256|512|
+  pier db [PROJECT]                    the project's databases and how they are
+  pier db create --sqlite [PROJECT]    give it SQLite, with "production" for production
+                                       and "preview" for previews
+  pier db create --postgres [PROJECT]  the same with Postgres (--memory 128|256|512|
                                        1024|2048|4096, in MB)
   pier db add NAME [PROJECT]           add a database (--env production,preview or none,
                                        --var the variable, default DATABASE_URL)
   pier db link NAME [PROJECT]          change what it serves (--env, --var)
   pier db rm NAME [PROJECT] --yes      delete a database, after a last backup
   pier db url [PROJECT]                print a database's URL as apps on Pier use it
+  pier db query "SQL" [PROJECT]        run SQL and print what it gives
+  pier db backup [PROJECT]             back up every database now
+  pier db backups [PROJECT]            list the backups
+  pier db backups rm ID [PROJECT] --yes  delete one
+
+With SQLite:
+  pier db pull [PROJECT]               save a copy of a database on this computer
+                                       (--output FILE)
+
+With Postgres:
   pier db external [PROJECT]           make a URL for a service outside Pier, over TLS
   pier db tunnel [PROJECT]             reach a database from this computer on
                                        localhost:5433, and print the URL for that (--port,
                                        --env FILE to write it into a .env file); Ctrl-C
                                        closes it
   pier db psql [PROJECT]               open psql on a database, through a tunnel
-  pier db backup [PROJECT]             back up every database now
-  pier db backups [PROJECT]            list the backups
-  pier db backups rm ID [PROJECT] --yes  delete one
 
 --db NAME picks a database (default: the one production uses).
 PROJECT defaults to the one this folder is linked to.
@@ -50,6 +60,7 @@ PROJECT defaults to the one this folder is linked to.
 
 type dbStatus struct {
 	Database *struct {
+		Engine    string    `json:"engine"` // empty from a pierd that only has Postgres
 		Image     string    `json:"image"`
 		MemoryMB  int       `json:"memory_mb"`
 		CreatedAt time.Time `json:"created_at"`
@@ -94,7 +105,7 @@ func dbCmd(args []string) error {
 	sub := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		switch args[0] {
-		case "create", "add", "link", "rm", "url", "external", "tunnel", "psql", "backup", "backups", "status":
+		case "create", "add", "link", "rm", "url", "external", "tunnel", "psql", "query", "pull", "backup", "backups", "status":
 			sub, args = args[0], args[1:]
 		case "help":
 			fmt.Print(dbHelp)
@@ -104,14 +115,17 @@ func dbCmd(args []string) error {
 	fs := flag.NewFlagSet("db", flag.ExitOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, dbHelp) }
 	projectFlag := fs.String("project", "", "the project (default: this folder's)")
-	memory := fs.Int("memory", 256, "create: the memory limit, in MB")
+	sqlite := fs.Bool("sqlite", false, "create: SQLite, files for a small project")
+	postgres := fs.Bool("postgres", false, "create: Postgres, a server of its own")
+	memory := fs.Int("memory", 0, "create: Postgres's memory limit, in MB (default 256)")
+	output := fs.String("output", "", "pull: the file to save (default: PROJECT.db)")
 	port := fs.Int("port", 5433, "tunnel: the port on this computer")
 	envFile := fs.String("env", "", "tunnel: write DATABASE_URL into this .env file")
 	db := fs.String("db", "", "a database, by name (default: the one production uses)")
 	envs := fs.String("envs", "", "add: the environments it serves")
 	variable := fs.String("var", "", "add, link: the variable it's given as (DATABASE_URL for a new one)")
 	yes := fs.Bool("yes", false, "rm: don't ask")
-	flags := map[string]bool{"project": true, "memory": true, "port": true, "env": true, "db": true, "envs": true, "var": true}
+	flags := map[string]bool{"project": true, "memory": true, "port": true, "env": true, "db": true, "envs": true, "var": true, "output": true}
 	if sub == "add" || sub == "link" {
 		// pier db add takes --env for environments; tunnel's --env is a file.
 		for i, a := range args {
@@ -123,7 +137,7 @@ func dbCmd(args []string) error {
 		}
 	}
 	fs.Parse(reorder(args, flags))
-	name := ""
+	name := "" // what comes before the project: a database, a backup's number, or SQL
 	if sub == "backups" && fs.NArg() > 0 && fs.Arg(0) == "rm" {
 		if fs.NArg() < 2 {
 			return errors.New("say which backup: pier db backups rm ID")
@@ -133,8 +147,11 @@ func dbCmd(args []string) error {
 		fs = flag.NewFlagSet("db", flag.ExitOnError)
 		fs.Parse(rest)
 	}
-	if sub == "add" || sub == "link" || sub == "rm" {
+	if sub == "add" || sub == "link" || sub == "rm" || sub == "query" {
 		if fs.NArg() == 0 {
+			if sub == "query" {
+				return errors.New(`say what to run: pier db query "SELECT * FROM users LIMIT 10"`)
+			}
 			return errors.New("name the database: pier db " + sub + " NAME [PROJECT]")
 		}
 		name = fs.Arg(0)
@@ -154,7 +171,33 @@ func dbCmd(args []string) error {
 	}
 	switch sub {
 	case "create":
+		if *sqlite && (*postgres || *memory != 0) {
+			return errors.New("SQLite or Postgres, not both; --memory is for Postgres")
+		}
+		if !*sqlite && !*postgres && *memory == 0 && interactive() {
+			answer, err := ask("SQLite is a file, for a small project. Postgres is a server of its own.\nWhich one? [sqlite/postgres]: ")
+			if err != nil {
+				return err
+			}
+			switch strings.ToLower(answer) {
+			case "sqlite", "s":
+				*sqlite = true
+			case "postgres", "p":
+			default:
+				return errors.New("say sqlite or postgres")
+			}
+		}
+		if *sqlite {
+			return dbCreateSQLite(c, project)
+		}
+		if *memory == 0 {
+			*memory = 256
+		}
 		return dbCreate(c, project, *memory)
+	case "query":
+		return dbQuery(c, project, *db, name)
+	case "pull":
+		return dbPull(c, project, *db, *output)
 	case "link":
 		var s dbStatus
 		if err := call(c, http.MethodGet, dbPath(project), nil, &s); err != nil {
@@ -219,7 +262,7 @@ func dbCmd(args []string) error {
 		if err := callWith("Adding "+name, c, http.MethodPost, dbPath(project)+"/databases", body, nil); err != nil {
 			return err
 		}
-		fmt.Printf("%s Added %s to %s's server.\n", tick(), name, project)
+		fmt.Printf("%s Added %s to %s.\n", tick(), name, project)
 		if len(list) > 0 {
 			fmt.Printf("  %s gets it as %s from its next deploy.\n", strings.Join(list, " and "), *variable)
 		}
@@ -322,6 +365,9 @@ func dbShow(c config, project string) error {
 		{"Disk", human(d.DiskBytes) + ", data " + human(d.DataBytes)},
 		{"Connections", fmt.Sprintf("%d of %d", d.Connections, d.MaxConns)},
 	}
+	if d.Engine == "sqlite" {
+		lines = [][2]string{{"SQLite", human(d.DataBytes) + " on disk"}}
+	}
 	if len(s.Backups) > 0 {
 		b := s.Backups[0]
 		lines = append(lines, [2]string{"Last backup", fmt.Sprintf("%s, %s, %s", ago(b.StartedAt), b.Reason, b.State)})
@@ -347,7 +393,124 @@ func dbShow(c config, project string) error {
 	if s.Production != nil && !s.Production.Connected {
 		fmt.Printf("\n  Production started before the database was added, so it doesn't have it yet.\n  Redeploy it: pier deploy --prod\n")
 	}
-	fmt.Printf("\n  Apps on Pier get their databases on their own. From this computer: pier db tunnel %s\n\n", project)
+	reach := "pier db tunnel "
+	if d.Engine == "sqlite" {
+		reach = "pier db pull "
+	}
+	fmt.Printf("\n  Apps on Pier get their databases on their own. From this computer: %s%s\n\n", reach, project)
+	return nil
+}
+
+func dbCreateSQLite(c config, project string) error {
+	if err := callWith("Adding SQLite to "+project, c, http.MethodPost, dbPath(project), map[string]string{"engine": "sqlite"}, nil); err != nil {
+		return err
+	}
+	// A pierd from before SQLite ignores the engine and starts Postgres.
+	var s dbStatus
+	if err := call(c, http.MethodGet, dbPath(project), nil, &s); err != nil {
+		return err
+	}
+	if s.Database != nil && s.Database.Engine != "sqlite" {
+		return errors.New("this server's Pier is too old for SQLite, so it made Postgres; update it with pier upgrade --server")
+	}
+	fmt.Printf("%s %s has SQLite: production and preview get a database each.\n", tick(), project)
+	fmt.Println("  Its apps get DATABASE_URL and DATABASE_PATH from their next deploy: pier deploy --prod")
+	return nil
+}
+
+// dbQuery runs SQL in a database and prints each result: a table at a
+// terminal, and tabs between the columns anywhere else.
+func dbQuery(c config, project, db, sql string) error {
+	var out struct {
+		Results []struct {
+			Columns []struct{ Name string }
+			Rows    [][]*string
+			More    bool `json:"truncated"`
+			Tag     string
+		}
+		Error *struct{ Message, Detail, Hint string }
+	}
+	if err := callWith("Running it on "+project, c, http.MethodPost, dbPath(project)+"/query", map[string]string{"db": db, "sql": sql}, &out); err != nil {
+		return err
+	}
+	for _, r := range out.Results {
+		if len(r.Columns) == 0 {
+			if r.Tag != "" {
+				fmt.Fprintln(os.Stderr, r.Tag)
+			}
+			continue
+		}
+		var w io.Writer = os.Stdout
+		if term() {
+			w = tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		}
+		var names []string
+		for _, c := range r.Columns {
+			names = append(names, c.Name)
+		}
+		fmt.Fprintln(w, strings.Join(names, "\t"))
+		for _, row := range r.Rows {
+			cells := make([]string, len(row))
+			for i, v := range row {
+				if v != nil {
+					// A value stays on its line and in its column.
+					cells[i] = strings.NewReplacer("\t", `\t`, "\n", `\n`, "\r", `\r`, "\x1b", "").Replace(*v)
+				}
+			}
+			fmt.Fprintln(w, strings.Join(cells, "\t"))
+		}
+		if tw, ok := w.(*tabwriter.Writer); ok {
+			tw.Flush()
+		}
+		if r.More {
+			fmt.Fprintf(os.Stderr, "Only the first %d rows are shown.\n", len(r.Rows))
+		}
+	}
+	if e := out.Error; e != nil {
+		msg := e.Message
+		for _, more := range []string{e.Detail, e.Hint} {
+			if more != "" {
+				msg += ". " + more
+			}
+		}
+		return errors.New(msg)
+	}
+	return nil
+}
+
+// dbPull saves a copy of a SQLite database, as it is now, on this computer.
+func dbPull(c config, project, db, to string) error {
+	if to == "" {
+		to = project + ".db"
+	}
+	// It may be the database someone develops with.
+	if _, err := os.Stat(to); err == nil {
+		return fmt.Errorf("%s is here already; save it as another file with --output", to)
+	}
+	stop := spin("Copying " + project + "'s database")
+	defer stop()
+	resp, err := request(context.Background(), c, http.MethodGet, dbPath(project)+"/copy?db="+url.QueryEscape(db), nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(out, resp.Body)
+	if err == nil && resp.ContentLength >= 0 && n != resp.ContentLength {
+		err = errors.New("the copy stopped part way; try again")
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(to)
+		return err
+	}
+	stop()
+	fmt.Printf("%s Saved %s, %s.\n", tick(), to, human(n))
 	return nil
 }
 
@@ -493,8 +656,17 @@ func (t *tunnel) serve(ctx context.Context) {
 	}
 }
 
-func dbTunnel(c config, project, db string, port int, envFile string) error {
+// tunnelURL is a database's URL, if it's one on a server.
+func tunnelURL(c config, project, db string) (string, error) {
 	u, err := dbURL(c, project, db)
+	if err == nil && strings.HasPrefix(u, "file:") {
+		return "", fmt.Errorf("%s has SQLite, which is a file with no server to connect to; run SQL with pier db query, or save a copy with pier db pull", project)
+	}
+	return u, err
+}
+
+func dbTunnel(c config, project, db string, port int, envFile string) error {
+	u, err := tunnelURL(c, project, db)
 	if err != nil {
 		return err
 	}
@@ -538,7 +710,7 @@ func dbPsql(c config, project, db string) error {
 	if err != nil {
 		return errors.New("psql isn't installed here; open a tunnel with pier db tunnel and use any Postgres client")
 	}
-	u, err := dbURL(c, project, db)
+	u, err := tunnelURL(c, project, db)
 	if err != nil {
 		return err
 	}

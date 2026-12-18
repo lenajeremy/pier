@@ -20,10 +20,10 @@ func open(t *testing.T) *Store {
 func TestDeploymentsAndAliases(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
-	if err := s.EnsureProject(ctx, "blog"); err != nil {
+	if _, err := s.EnsureProject(ctx, "blog"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.EnsureProject(ctx, "blog"); err != nil {
+	if _, err := s.EnsureProject(ctx, "blog"); err != nil {
 		t.Fatal("EnsureProject should be idempotent:", err)
 	}
 

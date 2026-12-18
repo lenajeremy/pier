@@ -50,7 +50,7 @@ type API struct {
 	Requests       *requests.Log // every request the sites answered; nil keeps none
 	Alerts         *alerts.Notifier
 	Jobs           *jobs.Scheduler
-	Databases      *database.Manager  // each project's Postgres; nil when this server has none
+	Databases      *database.Manager  // each project's Postgres or SQLite; nil when this server has none
 	Storage        *storage.Manager   // each project's buckets on Cloudflare R2
 	Telemetry      *telemetry.Manager // apps' traces, metrics and logs; nil when this server can't run them
 	Rules          *rules.Watcher     // checks the projects' alert rules
@@ -82,6 +82,7 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	sessionKey
+	projectKey
 )
 
 // userFrom returns the signed-in user. For the server's own token it has no
@@ -140,8 +141,13 @@ func (a *API) board(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	projects, err := a.Store.AllProjects(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
 	rows := []BoardRow{}
-	for _, row := range board.Rows(aliases, latest, a.Deployer.Domain, a.Deployer.ProductionBranch) {
+	for _, row := range board.Rows(projects, aliases, latest, a.Deployer.Domain, a.Deployer.ProductionBranch) {
 		rows = append(rows, BoardRow{Row: row, URL: a.Deployer.URL(row.Address)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"domain": a.Deployer.Domain, "rows": rows})

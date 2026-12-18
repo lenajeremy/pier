@@ -159,7 +159,7 @@ func (a *API) projectFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !found {
-		githubError(w, 404, "Nothing has been deployed to "+name+" yet, so there are no folders to show.")
+		githubError(w, 404, "Nothing has been deployed to "+calledName(r)+" yet, so there are no folders to show.")
 		return
 	}
 	writeJSON(w, 200, listing)

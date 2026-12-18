@@ -69,6 +69,7 @@ func (a *API) bucketViews(r *http.Request, all []store.Bucket, count bool) []buc
 	out := []bucketView{}
 	for _, b := range all {
 		bv := bucketView{Bucket: b, Variables: []string{}}
+		bv.Project = a.Store.ProjectName(r.Context(), b.Project)
 		if vars, err := a.Storage.Variables(r.Context(), b); err == nil {
 			for _, x := range vars {
 				bv.Variables = append(bv.Variables, x.Name)

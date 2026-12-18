@@ -8,9 +8,18 @@ import (
 	"time"
 )
 
-// Database is a project's Postgres server. Its passwords are sealed.
+// What a project's database can be: a Postgres server of its own, or
+// SQLite, files its apps open themselves.
+const (
+	Postgres = "postgres"
+	SQLite   = "sqlite"
+)
+
+// Database is a project's Postgres server, or its SQLite files, which have
+// no image, memory or passwords. Passwords are sealed.
 type Database struct {
 	Project       string    `json:"project"`
+	Engine        string    `json:"engine"`
 	Image         string    `json:"image"`
 	MemoryMB      int       `json:"memory_mb"`
 	AdminPassword string    `json:"-"`
@@ -19,9 +28,9 @@ type Database struct {
 	CreatedBy     string    `json:"created_by,omitempty"`
 }
 
-// ProjectDatabase is one database on a project's server: the environments
-// it serves and the variable they get it as. Name is the database's and its
-// role's. Password is sealed.
+// ProjectDatabase is one database on a project's server, or one SQLite
+// file: the environments it serves and the variable they get it as. Name is
+// the database's and its role's. Password is sealed.
 type ProjectDatabase struct {
 	ID           int64     `json:"id"`
 	Project      string    `json:"project"`
@@ -69,11 +78,17 @@ const (
 	BackupFailed  = "failed"
 )
 
-// Backup is one pg_dump of one of a project's databases.
+// SQLiteBackup is how a SQLite backup's file name ends: a copy of the
+// database, compressed. The others are pg_dump's.
+const SQLiteBackup = ".db.gz"
+
+// Backup is one pg_dump of one of a project's databases, or a copy of a
+// SQLite one.
 type Backup struct {
 	ID         int64     `json:"id"`
 	Project    string    `json:"project"`
 	Database   string    `json:"database"`
+	Engine     string    `json:"engine"` // what it's a backup of; a failed one says postgres
 	Reason     string    `json:"reason"`
 	MadeBy     string    `json:"made_by,omitempty"`
 	State      string    `json:"state"`
@@ -85,21 +100,24 @@ type Backup struct {
 	Offsite    string    `json:"offsite,omitempty"` // "sent", or why sending it failed
 }
 
-const databaseCols = `project, image, memory_mb, admin_password, password, created_at, created_by`
+const databaseCols = `project, engine, image, memory_mb, admin_password, password, created_at, created_by`
 
 func scanDatabase(sc interface{ Scan(...any) error }) (Database, error) {
 	var d Database
 	var created int64
-	err := sc.Scan(&d.Project, &d.Image, &d.MemoryMB, &d.AdminPassword, &d.Password, &created, &d.CreatedBy)
+	err := sc.Scan(&d.Project, &d.Engine, &d.Image, &d.MemoryMB, &d.AdminPassword, &d.Password, &created, &d.CreatedBy)
 	d.CreatedAt = time.UnixMilli(created)
 	return d, err
 }
 
 // CreateDatabase records a project's new database.
 func (s *Store) CreateDatabase(ctx context.Context, d Database) error {
+	if d.Engine == "" {
+		d.Engine = Postgres
+	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO databases(`+databaseCols+`)
-		SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE name = ?) ON CONFLICT(project) DO NOTHING`,
-		d.Project, d.Image, d.MemoryMB, d.AdminPassword, d.Password, d.CreatedAt.UnixMilli(), d.CreatedBy, d.Project)
+		SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM projects WHERE name = ?) ON CONFLICT(project) DO NOTHING`,
+		d.Project, d.Engine, d.Image, d.MemoryMB, d.AdminPassword, d.Password, d.CreatedAt.UnixMilli(), d.CreatedBy, d.Project)
 	if err != nil {
 		return err
 	}
@@ -316,6 +334,10 @@ func scanBackup(sc interface{ Scan(...any) error }) (Backup, error) {
 	b.StartedAt = time.UnixMilli(started)
 	if finished > 0 {
 		b.FinishedAt = time.UnixMilli(finished)
+	}
+	b.Engine = Postgres
+	if strings.HasSuffix(b.File, SQLiteBackup) {
+		b.Engine = SQLite
 	}
 	return b, err
 }

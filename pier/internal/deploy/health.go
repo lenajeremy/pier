@@ -217,11 +217,12 @@ func (d *Deployer) passed(ctx context.Context, app store.ProductionApp, st *heal
 		}
 	}
 	if (recovered || d.mayBeOpen(app.Project)) && d.Alerts != nil {
+		name := d.Store.ProjectName(ctx, app.Project)
 		d.Alerts.Resolve(ctx, alerts.Event{
-			Kind: alerts.HealthRecovered, Key: "health:" + app.Project, Project: app.Project, Deployment: app.Deployment,
-			Title:   app.Project + ": production is healthy again",
+			Kind: alerts.HealthRecovered, Key: "health:" + app.Project, Project: name, Deployment: app.Deployment,
+			Title:   name + ": production is healthy again",
 			Summary: fmt.Sprintf("%s passed its health check again (%s).", app.Host, st.Asked),
-			Link:    "/projects/" + app.Project + "/deployments/" + app.Deployment,
+			Link:    "/projects/" + name + "/deployments/" + app.Deployment,
 		})
 	}
 	d.setOpen(app.Project, false)
@@ -282,12 +283,13 @@ func (d *Deployer) failed(ctx context.Context, app store.ProductionApp, st *heal
 		d.Log.Warn("router behind after restarting an unhealthy container", "err", err)
 	}
 	if first && d.Alerts != nil {
+		name := d.Store.ProjectName(ctx, app.Project)
 		d.Alerts.Raise(ctx, alerts.Event{
-			Kind: alerts.HealthFailing, Key: "health:" + app.Project, Project: app.Project, Deployment: app.Deployment,
-			Title:   app.Project + ": production is failing its health check",
+			Kind: alerts.HealthFailing, Key: "health:" + app.Project, Project: name, Deployment: app.Deployment,
+			Title:   name + ": production is failing its health check",
 			Summary: fmt.Sprintf("%s failed %d health checks in a row, %s apart, because %s.", app.Host, HealthFailures, alerts.Span(HealthEvery), res.Failure) + after,
 			Lines:   lines,
-			Link:    "/projects/" + app.Project + "/deployments/" + app.Deployment,
+			Link:    "/projects/" + name + "/deployments/" + app.Deployment,
 		})
 		d.setOpen(app.Project, true)
 	}

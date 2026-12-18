@@ -203,7 +203,7 @@ func TestAlertEmailsPerPerson(t *testing.T) {
 // show, and it can be renamed without pasting the URL again.
 func TestChatChannelName(t *testing.T) {
 	srv, c, st := alertServer(t)
-	if err := st.EnsureProject(context.Background(), "shop"); err != nil {
+	if _, err := st.EnsureProject(context.Background(), "shop"); err != nil {
 		t.Fatal(err)
 	}
 	slackURL := "https://hooks.slack.com/services/T000/B000/SLACKSECRET"

@@ -9,7 +9,7 @@ import { CloudflareIntegration } from './pages/Cloudflare'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, type Project, type ProjectSummary, type Session } from './lib/api'
 import { useData, useNow } from './lib/data'
-import { Link, match, usePath } from './lib/router'
+import { Link, match, navigate, usePath } from './lib/router'
 import { Shell } from './components/Shell'
 import { Problem, ProjectHeader, Skeleton } from './components/ui'
 import { SignIn } from './pages/SignIn'
@@ -101,7 +101,7 @@ function Signed({ session, path, now }: { session: Session; path: string; now: n
     page = (
       // A deployment's page has its own Visit, for that deployment; one more
       // in the header, going somewhere else, would be a duplicate.
-      <ProjectPage name={name} path={path} visit={!deployment}>
+      <ProjectPage key={name} name={name} path={path} visit={!deployment}>
         {(project, reload) =>
           deployment ? (
             <DeploymentPage
@@ -131,7 +131,7 @@ function Signed({ session, path, now }: { session: Session; path: string; now: n
           ) : tab?.tab === 'variables' ? (
             <Variables project={name} now={now} />
           ) : tab?.tab === 'settings' ? (
-            <ProjectSettings key={name} project={name} address={project.address} onDeleted={list.reload} />
+            <ProjectSettings key={name} project={name} address={project.address} onChanged={list.reload} />
           ) : tab?.tab === 'domains' ? (
             <Domains key={name} project={name} now={now} />
           ) : (
@@ -142,7 +142,7 @@ function Signed({ session, path, now }: { session: Session; path: string; now: n
     )
   } else if (path === '/') {
     page = list.data ? (
-      <Projects session={session} projects={projects} now={now} />
+      <Projects session={session} projects={projects} now={now} onChanged={list.reload} />
     ) : list.error ? (
       <main className="main global">
         <Problem>{list.error.message}</Problem>
@@ -217,6 +217,14 @@ function ProjectPage({ name, path, visit, children }: {
           ? 3000
           : 15_000,
   )
+  // A link from before the project was renamed still finds it: the page
+  // goes on at the name it has now.
+  const called = data?.name
+  useEffect(() => {
+    if (called && called !== name) {
+      navigate(`/projects/${called}` + path.slice(`/projects/${name}`.length) + location.search + location.hash, true)
+    }
+  }, [called, name, path])
   // A project that's gone, or pierd being away before anything has loaded.
   // Once it has loaded, a failed refresh keeps what's on screen.
   if (error && (error.status === 404 || !data)) {

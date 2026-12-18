@@ -51,7 +51,23 @@ The domain follows production from then on, through every deploy, promote and ro
 
 ## Change a project's address
 
-A project is at its own name under the base domain. To use another name, open **Domains** and press **Change**. The old address stops working at once. Previews keep the project's name.
+A project is at its own name under the base domain. To use another name, open **Domains** and press **Change**, or run `pier address NAME`. The old address stops working at once. Previews keep the project's name.
+
+## Rename a project
+
+Open the project's **Settings** and press **Rename**, or run `pier rename NEW` in its folder. Nothing is rebuilt.
+
+| | After a rename |
+| --- | --- |
+| Production | Moves to the new name, unless you leave it where it is |
+| Previews of branches | Move to the new name |
+| Deployments made before | Keep their own addresses |
+| Your own domains | Don't change |
+| Variables, data and logs | Don't change |
+
+The old addresses stop at once. The old name still works for `git push` and linked folders, until you give it to another project.
+
+In traces and metrics, the service keeps the project's first name, so your charts and alert rules go on working.
 
 ## How HTTPS works
 

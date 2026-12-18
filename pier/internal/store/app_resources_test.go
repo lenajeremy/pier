@@ -15,7 +15,7 @@ func TestIdleAppsAreTheSupersededOnes(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	for _, p := range []string{"shop", "docs"} {
-		if err := s.EnsureProject(ctx, p); err != nil {
+		if _, err := s.EnsureProject(ctx, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestAppResourcesSurviveInterruptedBuildAndPreviewCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if err := s.EnsureProject(ctx, "app"); err != nil {
+	if _, err := s.EnsureProject(ctx, "app"); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"111111", "222222"} {

@@ -163,7 +163,7 @@ func TestRoutesGiveACollidingAddressToOneOwner(t *testing.T) {
 		{ID: "c19e77", Project: "blog"}, {ID: "8f3a2c", Project: "blog-c19e77"}, {ID: "0d0d0d", Project: "pier"},
 	} {
 		dep.Branch, dep.Target, dep.Status = "main", store.TargetProduction, store.Ready
-		if err := d.Store.EnsureProject(ctx, dep.Project); err != nil {
+		if _, err := d.Store.EnsureProject(ctx, dep.Project); err != nil {
 			t.Fatal(err)
 		}
 		if err := d.Store.CreateDeployment(ctx, dep); err != nil {

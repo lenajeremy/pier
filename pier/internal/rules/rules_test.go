@@ -120,7 +120,7 @@ func TestCheckWithoutTelemetry(t *testing.T) {
 	}
 	defer st.Close()
 	ctx := context.Background()
-	if err := st.EnsureProject(ctx, "shop"); err != nil {
+	if _, err := st.EnsureProject(ctx, "shop"); err != nil {
 		t.Fatal(err)
 	}
 	r, err := st.SaveRule(ctx, store.Rule{Project: "shop", Name: "Slow", Source: "metrics", Query: "up", Op: Over, Threshold: 1, For: 60, Env: "production"})

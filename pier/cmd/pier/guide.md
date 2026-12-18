@@ -36,6 +36,19 @@ crashed even when nothing is running. While a live app is down, browsers see
 an unavailable page that retries every 10 seconds and other callers get 502
 or 503; those requests still show up in logs and error counts.
 
+## Rename, move, delete
+
+    pier rename journal           # this folder's project; or: pier rename blog journal
+    pier rename journal --keep-address       # production stays at blog.example.com
+    pier address                  # where production is
+    pier address prep             # move it to prep.example.com; --reset undoes it
+    pier delete journal --yes     # the project and everything it has, for good
+
+A rename moves production and previews to the new name at once, and the old
+addresses stop. Deployments made before it keep their own addresses. Data,
+variables and logs stay, and nothing is rebuilt. The old name keeps working
+for git remotes and linked folders until another project takes it.
+
 ## Variables
 
     pier env set API_KEY=sk_123 STRIPE_KEY=... [--env production|preview]
@@ -44,18 +57,33 @@ or 503; those requests still show up in logs and error counts.
 
 A deploy gets variables when it builds; redeploy after a change.
 
-## Postgres
+## Databases
 
-    pier db create            # the project's server: "production" for production,
+Use SQLite for a small project: it's a file, so it takes no memory. Use Postgres when
+many people write at once, or for pgvector or connections from outside Pier. A project
+has one or the other.
+
+    pier db create --sqlite   # or --postgres: "production" for production,
                               # "preview" for previews, both given as DATABASE_URL
     pier db add analytics --env production --var ANALYTICS_URL
     pier db link preview --env none          # what a database serves
-    pier db                   # the server and its databases
+    pier db                   # its databases and how they are
+    pier db query "SELECT * FROM users LIMIT 10"
     pier db backup            # back up every database now; nightly ones are automatic
     pier db backups           # list them; pier db backups rm ID --yes deletes one
 
 Apps read DATABASE_URL (or the variable you chose); it reaches the database only
-from the project's own apps. From your computer:
+from the project's own apps.
+
+SQLite: the file is at DATABASE_PATH (/data/production/data.db), and DATABASE_URL is
+file: and that path. Wait for other writes, as two versions overlap during a deploy.
+Node: new Database(process.env.DATABASE_PATH, { timeout: 5000 })   # better-sqlite3
+Python: sqlite3.connect(os.environ["DATABASE_PATH"], timeout=5)
+Keep only the database in that folder; uploads belong in file storage.
+
+    pier db pull              # save a copy as PROJECT.db on your computer
+
+Postgres, from your computer:
 
     pier db tunnel --env .env.local          # localhost:5433, and its URL in .env.local
     pier db psql [--db NAME]

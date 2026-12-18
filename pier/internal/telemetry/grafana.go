@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"pier/internal/apphost"
+	"pier/internal/store"
 )
 
 // Grafana runs beside the stack for anyone who wants Grafana's own views.
@@ -133,7 +134,7 @@ const datasourcesAt = "/etc/grafana/provisioning/datasources/pier.yaml"
 // in pierd's folder, and says whether they changed. JSON is YAML, which
 // Grafana reads.
 func (m *Manager) writeDatasources(ctx context.Context) ([]byte, bool, error) {
-	var projects []string
+	var projects []store.Project
 	if m.Projects != nil {
 		var err error
 		if projects, err = m.Projects(ctx); err != nil {
@@ -142,17 +143,18 @@ func (m *Manager) writeDatasources(ctx context.Context) ([]byte, bool, error) {
 	}
 	ds := []datasource{{Name: "Metrics", UID: MetricsUID, Type: "prometheus", URL: "http://prometheus:9090", Access: "proxy", IsDefault: true,
 		JSONData: map[string]any{"timeInterval": "30s", "httpMethod": "POST"}}}
-	for _, p := range projects {
+	for _, project := range projects {
+		p := project.Key
 		tenant := map[string]any{"httpHeaderValue1": p}
 		ds = append(ds,
-			datasource{Name: p + " traces", UID: TracesUID(p), Type: "tempo", URL: "http://tempo:3200", Access: "proxy", SecureJSONData: tenant,
+			datasource{Name: project.Name + " traces", UID: TracesUID(p), Type: "tempo", URL: "http://tempo:3200", Access: "proxy", SecureJSONData: tenant,
 				JSONData: map[string]any{
 					"httpHeaderName1": grafanaDSHeader,
 					"tracesToLogsV2":  map[string]any{"datasourceUid": LogsUID(p), "filterByTraceID": true, "spanStartTimeShift": "-5m", "spanEndTimeShift": "5m"},
 					"serviceMap":      map[string]any{"datasourceUid": MetricsUID},
 					"nodeGraph":       map[string]any{"enabled": true},
 				}},
-			datasource{Name: p + " logs", UID: LogsUID(p), Type: "loki", URL: "http://loki:3100", Access: "proxy", SecureJSONData: tenant,
+			datasource{Name: project.Name + " logs", UID: LogsUID(p), Type: "loki", URL: "http://loki:3100", Access: "proxy", SecureJSONData: tenant,
 				JSONData: map[string]any{
 					"httpHeaderName1": grafanaDSHeader,
 					// Grafana reads $$ as a literal $ in provisioning files.

@@ -99,5 +99,5 @@ You need a Linux server you can SSH into, and a domain whose DNS you can change.
 - [How a deploy works](/docs/how-it-works/) Why each deploy has its own address, and what moves when you roll back.
 - [Deploy from GitHub](/docs/github/) Push to a branch and Pier does the rest.
 - [Deploy an app](/docs/deploy/) Frameworks, servers, build settings and health checks.
-- [Add Postgres](/docs/postgres/) A database for the project, in one command.
+- [Add SQLite](/docs/sqlite/) or [Postgres](/docs/postgres/) A database for the project, in one command.
 :::

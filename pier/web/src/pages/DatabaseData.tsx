@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { type DbPage, type DbTable } from '../lib/api'
+import { type DbPage, type DbTable, type Engine } from '../lib/api'
 import { useData } from '../lib/data'
-import { pretty, Value, isNumeric, json } from '../lib/sql'
+import { pretty, Value, isBinary, isNumeric, json } from '../lib/sql'
 import { ChevronLeft, ChevronRight, Copy } from '../components/Icons'
 import { Sheet } from '../components/Sheet'
 import { copy } from '../components/Toast'
@@ -10,15 +10,25 @@ import { databasePath } from './Database'
 
 const PAGE = 50
 
-const newTable = `CREATE TABLE items (
+const newTable: Record<Engine, string> = {
+  postgres: `CREATE TABLE items (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   name text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
-);`
+);`,
+  sqlite: `CREATE TABLE items (
+  id integer PRIMARY KEY,
+  name text NOT NULL,
+  created_at text NOT NULL DEFAULT (datetime('now'))
+);`,
+}
 
 // alignRight says whether a column's values line up on the right: amounts
 // do, while keys and the ids that point at other rows read as names.
 const alignRight = (p: DbPage, c: { name: string; type: string }) => isNumeric(c.type) && !p.key?.includes(c.name) && !p.refs[c.name]
+
+// unsaid is a schema SQL doesn't need to name: Postgres's own, and SQLite's.
+const unsaid = (schema: string) => schema === 'public' || schema === 'main'
 
 // singular names one row of a table: agents to agent.
 const singular = (table: string) => (table.length > 3 && table.endsWith('s') && !table.endsWith('ss') ? table.slice(0, -1) : table)
@@ -27,7 +37,7 @@ const count = (n: number, more: boolean) => (more ? `${n.toLocaleString('en-GB')
 
 // DataView is the Database tab's Data: the tables on the left, and the
 // chosen one's rows, a page at a time, with a filter and a sort.
-export function DataView({ project, db, onQuery }: { project: string; db: string; onQuery: (draft?: string) => void }) {
+export function DataView({ project, db, engine, onQuery }: { project: string; db: string; engine: Engine; onQuery: (draft?: string) => void }) {
   const side = useSideWidth()
   const tables = useData<{ tables: DbTable[] }>(`${databasePath(project)}/tables?db=${encodeURIComponent(db)}`, () => false, 30_000)
   const [chosen, setChosen] = useState<{ schema: string; name: string } | null>(null)
@@ -44,7 +54,7 @@ export function DataView({ project, db, onQuery }: { project: string; db: string
       </div>
     )
   }
-  if (list.length === 0) return <NoTables onQuery={onQuery} />
+  if (list.length === 0) return <NoTables engine={engine} onQuery={onQuery} />
 
   const q = search.trim().toLowerCase()
   const shown = list.filter((t) => !q || t.name.toLowerCase().includes(q))
@@ -61,7 +71,7 @@ export function DataView({ project, db, onQuery }: { project: string; db: string
         <div className="db-tables-list">
           {schemas.map((schema) => (
             <div key={schema} className="db-schema">
-              {(schemas.length > 1 || schema !== 'public') && <span className="db-schema-name mono">{schema}</span>}
+              {(schemas.length > 1 || !unsaid(schema)) && <span className="db-schema-name mono">{schema}</span>}
               {shown
                 .filter((t) => t.schema === schema)
                 .map((t) => (
@@ -86,14 +96,14 @@ export function DataView({ project, db, onQuery }: { project: string; db: string
   )
 }
 
-function NoTables({ onQuery }: { onQuery: (draft?: string) => void }) {
+function NoTables({ engine, onQuery }: { engine: Engine; onQuery: (draft?: string) => void }) {
   return (
     <div className="panel db-empty">
       <div className="db-empty-text">
         <span className="t-small t-strong">No tables yet</span>
-        <span className="t-caption t-muted">They show up once your app's migrations run.</span>
+        <span className="t-caption t-muted">{engine === 'sqlite' ? 'They show up once your app makes them.' : "They show up once your app's migrations run."}</span>
       </div>
-      <div className="db-commands">
+      {engine === 'postgres' && <div className="db-commands">
         <div className="db-command">
           <span className="t-quiet">$</span>
           <span className="grow">pier db tunnel</span>
@@ -104,8 +114,8 @@ function NoTables({ onQuery }: { onQuery: (draft?: string) => void }) {
           <span className="grow">npx prisma migrate deploy</span>
           <span className="t-note">then migrate</span>
         </div>
-      </div>
-      <button className="btn quiet" onClick={() => onQuery(newTable)}>
+      </div>}
+      <button className="btn quiet" onClick={() => onQuery(newTable[engine])}>
         Make a table in Query
       </button>
     </div>
@@ -230,7 +240,7 @@ function Rows({ project, db, schema, name, onOpen, onQuery }: {
                     className="btn quiet small"
                     onClick={() => {
                       const cols = p.columns.map((c) => c.name).filter((c) => !p.key?.includes(c))
-                      onQuery(`INSERT INTO ${schema === 'public' ? '' : schema + '.'}${name} (${cols.join(', ')})\nVALUES ();`)
+                      onQuery(`INSERT INTO ${unsaid(schema) ? '' : schema + '.'}${name} (${cols.join(', ')})\nVALUES ();`)
                     }}
                   >
                     Insert a row with Query
@@ -286,7 +296,7 @@ function RowSheet({ page, index, name, onMove, onClose, onFollow }: {
     const at = k ? page.columns.findIndex((c) => c.name === k) : -1
     return at >= 0 ? row[at] : null
   }, [page, row])
-  const long = (v: string | null, type: string) => v !== null && type !== 'bytea' && (v.length > 60 || type === 'json' || type === 'jsonb' || v.includes('\n'))
+  const long = (v: string | null, type: string) => v !== null && !isBinary(type) && (v.length > 60 || type === 'json' || type === 'jsonb' || v.includes('\n'))
   const object = Object.fromEntries(page.columns.map((c, i) => [c.name, row[i]]))
   const firstRef = page.columns.findIndex((c) => page.refs[c.name] && row[page.columns.indexOf(c)] !== null)
   const ref = firstRef >= 0 ? page.refs[page.columns[firstRef].name] : null
@@ -334,7 +344,7 @@ function RowSheet({ page, index, name, onMove, onClose, onFollow }: {
                   {c.name}
                 </span>
                 <span>
-                  {row[i] === null || c.type === 'bool' || c.type === 'bytea' ? <Value value={row[i]} type={c.type} /> : row[i]}
+                  {row[i] === null || c.type === 'bool' || isBinary(c.type) ? <Value value={row[i]} type={c.type} /> : row[i]}
                 </span>
               </div>
             ),

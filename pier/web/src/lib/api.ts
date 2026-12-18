@@ -261,8 +261,11 @@ export interface LoginRequest {
   status: 'pending' | 'approved' | 'denied'
 }
 
-// A project's Postgres server, its databases, its external URLs and backups.
+// A project's Postgres server or SQLite files, its databases, its external
+// URLs and backups.
+export type Engine = 'postgres' | 'sqlite'
 export type DatabaseBackup = {
+  engine: Engine
   id: number
   project: string
   database: string
@@ -289,6 +292,7 @@ export type ExternalURL = { role: string; project: string; database: string; cre
 
 export type DatabaseStatus = {
   project: string
+  engine: Engine
   image: string
   memory_mb: number
   created_at: string
@@ -345,7 +349,7 @@ export type DbPage = {
   ms: number
 }
 export type DbResult = { columns: DbColumn[] | null; rows: (string | null)[][]; truncated?: boolean; tag: string }
-export type DbQueryError = { message: string; detail?: string; hint?: string; position?: number }
+export type DbQueryError = { message: string; detail?: string; hint?: string; position?: number; partial?: boolean }
 export type DbOutcome = { results: DbResult[]; error?: DbQueryError; ms: number }
 
 export type Environment = 'production' | 'preview'

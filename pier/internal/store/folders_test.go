@@ -38,7 +38,7 @@ func TestGitHubLinkAndImportJob(t *testing.T) {
 	if repo, installation, err := s.GitHubLink(ctx, "site"); err != nil || repo != 7 || installation != 42 {
 		t.Fatalf("site links to %d through %d, %v", repo, installation, err)
 	}
-	if err := s.EnsureProject(ctx, "cli"); err != nil {
+	if _, err := s.EnsureProject(ctx, "cli"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.GitHubLink(ctx, "cli"); !errors.Is(err, ErrNotFound) {
@@ -94,7 +94,7 @@ func TestGitHubWaiting(t *testing.T) {
 	if _, _, approval, err := s.GitHubWaiting(ctx, "site"); err != nil || approval != 1 {
 		t.Fatalf("approval %d, %v", approval, err)
 	}
-	if err := s.EnsureProject(ctx, "cli"); err != nil {
+	if _, err := s.EnsureProject(ctx, "cli"); err != nil {
 		t.Fatal(err)
 	}
 	if linked, _, _, err := s.GitHubWaiting(ctx, "cli"); err != nil || linked {

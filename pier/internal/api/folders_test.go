@@ -182,7 +182,7 @@ func TestProjectFolders(t *testing.T) {
 
 	// A project deployed with git push lists its own repository.
 	env.a.Deployer.Repos = t.TempDir()
-	if err := env.st.EnsureProject(ctx, "pushed"); err != nil {
+	if _, err := env.st.EnsureProject(ctx, "pushed"); err != nil {
 		t.Fatal(err)
 	}
 	sha := bareRepo(t, env.a.Deployer.RepoPath("pushed"), "main", workspaceFiles)
@@ -193,7 +193,7 @@ func TestProjectFolders(t *testing.T) {
 	}
 
 	// One with nothing on its production branch, and nothing uploaded.
-	if err := env.st.EnsureProject(ctx, "drafts"); err != nil {
+	if _, err := env.st.EnsureProject(ctx, "drafts"); err != nil {
 		t.Fatal(err)
 	}
 	bareRepo(t, env.a.Deployer.RepoPath("drafts"), "draft", workspaceFiles)
@@ -202,7 +202,7 @@ func TestProjectFolders(t *testing.T) {
 	}
 
 	// A project from pier deploy lists its newest upload that is kept.
-	if err := env.st.EnsureProject(ctx, "uploaded"); err != nil {
+	if _, err := env.st.EnsureProject(ctx, "uploaded"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(env.a.Deployer.Sources, 0o755); err != nil {

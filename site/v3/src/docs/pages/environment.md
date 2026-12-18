@@ -14,13 +14,14 @@ If you set one of these yourself, yours is used.
 | `PIER_EVENTS_TOKEN` | The token to send with them |
 | `CRON_SECRET` | What a [scheduled job](/docs/jobs/#check-that-a-call-came-from-pier) sends when it calls your app. Production only. |
 
-## With Postgres
+## With a database
 
 | Variable | What it is |
 | --- | --- |
 | `DATABASE_URL` | The database for this environment |
+| `DATABASE_PATH` | The path of its file. [SQLite](/docs/sqlite/) only. |
 
-A database you add with `--var` uses the name you gave it.
+A database you add with `--var` uses the name you gave it. With SQLite, `EVENTS_URL` also gives `EVENTS_PATH`.
 
 ## With file storage
 

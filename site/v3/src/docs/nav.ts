@@ -3,7 +3,7 @@ export const groups: { title: string; pages: string[] }[] = [
   { title: 'Get started', pages: ['introduction', 'quickstart', 'how-it-works'] },
   { title: 'Set up the server', pages: ['install', 'domains', 'github'] },
   { title: 'Deploy', pages: ['deploy', 'frameworks', 'previews', 'rollbacks', 'variables', 'monorepos'] },
-  { title: 'Add to your app', pages: ['postgres', 'storage', 'jobs'] },
+  { title: 'Add to your app', pages: ['sqlite', 'postgres', 'storage', 'jobs'] },
   { title: 'Watch your apps', pages: ['analytics', 'logs', 'traces', 'alerts'] },
   { title: 'Look after the server', pages: ['members', 'updates', 'maintenance'] },
   { title: 'Reference', pages: ['cli', 'server-options', 'environment', 'agents', 'troubleshooting'] },

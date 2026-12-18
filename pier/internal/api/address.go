@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,6 +16,26 @@ import (
 // deployment's own address starts.
 var deploymentShaped = regexp.MustCompile(`^(.+)-[0-9a-f]{6}$`)
 
+// badLabel says why p can't go by label, as its name or its address, or is
+// empty when nothing about the label itself stops it. Whether another
+// project has it is for the store to say.
+func (a *API) badLabel(ctx context.Context, p store.Project, label string) string {
+	switch {
+	case !names.ValidProject(label):
+		return "Use lowercase letters, numbers and single dashes, like my-site."
+	case a.reserved(label):
+		return label + " is the dashboard's own address. Choose another name."
+	}
+	// A name shaped like another project's deployment address would hide
+	// that deployment behind this production.
+	if m := deploymentShaped.FindStringSubmatch(label); m != nil {
+		if other, err := a.Store.FindProject(ctx, m[1]); err == nil && other.Key != p.Key {
+			return label + " looks like the address of one of " + other.Name + "'s deployments. Choose another name."
+		}
+	}
+	return ""
+}
+
 // setAddress renames the address a project's production has under the base
 // domain, so google-prep-os.example.com can become prep.example.com. Only
 // production's address moves: previews and each deployment's own address
@@ -24,10 +45,6 @@ var deploymentShaped = regexp.MustCompile(`^(.+)-[0-9a-f]{6}$`)
 func (a *API) setAddress(w http.ResponseWriter, r *http.Request) {
 	project := r.PathValue("project")
 	p, err := a.Store.Project(r.Context(), project)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No project called " + project + "."})
-		return
-	}
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -40,31 +57,16 @@ func (a *API) setAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub := strings.ToLower(strings.TrimSpace(req.Subdomain))
-	if sub == project {
+	if sub == p.Name {
 		sub = ""
 	}
 	label := sub
 	if label == "" {
-		label = project
+		label = p.Name
 	}
-	bad := func(msg string) {
+	if msg := a.badLabel(r.Context(), p, label); msg != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg, "field": "subdomain"})
-	}
-	switch {
-	case !names.ValidProject(label):
-		bad("Use lowercase letters, numbers and single dashes, like my-site.")
 		return
-	case a.reserved(label):
-		bad(label + " is the dashboard's own address. Choose another name.")
-		return
-	}
-	// A name shaped like another project's deployment address would hide
-	// that deployment behind this production.
-	if m := deploymentShaped.FindStringSubmatch(label); m != nil && m[1] != project {
-		if _, err := a.Store.Project(r.Context(), m[1]); err == nil {
-			bad(label + " looks like the address of one of " + m[1] + "'s deployments. Choose another name.")
-			return
-		}
 	}
 	old := names.Production(p.Label(), a.Deployer.Domain)
 	host := names.Production(label, a.Deployer.Domain)
@@ -87,4 +89,59 @@ func (a *API) setAddress(w http.ResponseWriter, r *http.Request) {
 	a.event(r.Context(), project, "Changed the address", "Production moved from "+old+" to "+host+".", "")
 	a.Log.Info("production address renamed", "project", project, "from", old, "to", host)
 	writeJSON(w, http.StatusOK, map[string]any{"host": host, "url": a.Deployer.URL(host)})
+}
+
+// renameProject gives a project another name. Its previews' addresses
+// follow the name at once. Production's follows too when move_address says
+// so, and by default unless the owner had given it a name of its own.
+// Nothing else moves: containers, data, secrets and logs are filed under
+// the project's key, and the deployments there are keep their own
+// addresses. The old name keeps finding the project, in links, git remotes
+// and linked folders, until another project takes it.
+func (a *API) renameProject(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("project")
+	p, err := a.Store.Project(r.Context(), key)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	var req struct {
+		Name        string `json:"name"`
+		MoveAddress *bool  `json:"move_address"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Send the project's new name.", "field": "name"})
+		return
+	}
+	name := strings.ToLower(strings.TrimSpace(req.Name))
+	if msg := a.badLabel(r.Context(), p, name); msg != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg, "field": "name"})
+		return
+	}
+	move := p.Subdomain == ""
+	if req.MoveAddress != nil {
+		move = *req.MoveAddress
+	}
+	next, err := a.Store.RenameProject(r.Context(), key, name, move, a.Deployer.Domain)
+	if errors.Is(err, store.ErrTaken) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": name + " is already another project's name or address.", "field": "name"})
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	from, to := names.Production(p.Label(), a.Deployer.Domain), names.Production(next.Label(), a.Deployer.Domain)
+	if next.Name != p.Name || from != to {
+		if err := a.Deployer.Sync(r.Context()); err != nil {
+			a.Log.Warn("router behind after renaming a project; it will retry", "project", key, "err", err)
+		}
+		detail := p.Name + " is now " + next.Name
+		if from != to {
+			detail += ", at " + to
+		}
+		a.event(r.Context(), key, "Renamed the project", detail, "")
+		a.Log.Info("project renamed", "project", key, "from", p.Name, "to", next.Name, "address", to)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": next.Name, "address": to, "url": a.Deployer.URL(to), "old_address": from})
 }

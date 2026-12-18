@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { api, type DatabaseBackup, type DatabaseStatus, type DatabaseView, type Environment, type ExternalURL, type ProjectDatabase } from '../lib/api'
+import { api, type DatabaseBackup, type DatabaseStatus, type DatabaseView, type Engine, type Environment, type ExternalURL, type ProjectDatabase } from '../lib/api'
 import { failed } from '../lib/actions'
 import { useData } from '../lib/data'
 import { size } from '../lib/format'
@@ -52,8 +52,19 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 const memory = (n: number) => (n >= 1024 ? `${n / 1024} GB` : `${n} MB`)
 
-// Database is the project's Database tab: its Postgres server, its data,
-// and a place to run SQL.
+const engineName: Record<Engine, string> = { sqlite: 'SQLite', postgres: 'Postgres' }
+const engineDoes: Record<Engine, string> = {
+  sqlite: 'For a small project. A file that takes no memory',
+  postgres: 'For a busy one. A server of its own',
+}
+
+// Where a container finds a SQLite database, and the variable with its
+// path, as pierd gives them (internal/database/sqlite.go).
+const filePath = (name: string) => `/data/${name}/data.db`
+const pathVariable = (variable: string) => variable.replace(/_URL$/, '') + '_PATH'
+
+// Database is the project's Database tab: its Postgres server or SQLite
+// files, its data, and a place to run SQL.
 export function Database({ project, now }: { project: string; now: number }) {
   const { data, error, reload } = useData<DatabaseView>(databasePath(project), () => true, (d) =>
     d.database && (d.database.container.health === 'starting' || d.backups.some((b) => b.state === 'running')) ? 2000 : 10_000,
@@ -85,27 +96,28 @@ export function Database({ project, now }: { project: string; now: number }) {
     return (
       <main className="main">
         <Empty title="No database yet">
-          <span className="t-caption t-muted">Postgres for {project} alone, with a database for production and one for previews.</span>
+          <span className="t-caption t-muted">SQLite or Postgres for {project} alone, with one for production and one for previews.</span>
           <Gate allow={change} reason={viewerCant('add databases')}>
             <button className="btn primary" onClick={() => setAdding(true)}>
-              Add Postgres
+              Add a database
             </button>
           </Gate>
         </Empty>
-        {data.backups.length > 0 && <Backups project={project} data={data} now={now} reload={reload} restorable={false} />}
+        {data.backups.length > 0 && <Backups project={project} data={data} now={now} reload={reload} />}
         {adding && (
           <MemoryDialog
-            title="Add a Postgres database"
-            action="Add Postgres"
-            working="Starting Postgres…"
+            title="Add a database"
+            action="Add"
+            working="Adding…"
+            pickEngine
             choices={data.memory_choices}
             initial={data.default_memory_mb}
             onClose={() => setAdding(false)}
-            run={async (memory_mb) => {
-              await api(databasePath(project), { method: 'POST', body: JSON.stringify({ memory_mb }) })
+            run={async (memory_mb, engine) => {
+              await api(databasePath(project), { method: 'POST', body: JSON.stringify(engine === 'sqlite' ? { engine } : { engine, memory_mb }) })
               setAdding(false)
               reload()
-              toast(`Added Postgres to ${project}`)
+              toast(`Added ${engineName[engine]} to ${project}`)
             }}
           />
         )}
@@ -154,9 +166,9 @@ export function Database({ project, now }: { project: string; now: number }) {
       {view === 'overview' ? (
         <Overview project={project} data={data} d={d} now={now} reload={reload} onBrowse={(name) => (setDb(name), setView('data'))} />
       ) : view === 'data' ? (
-        <DataView project={project} db={chosen.name} onQuery={(sql) => (setDraft(sql), setView('query'))} />
+        <DataView project={project} db={chosen.name} engine={d.engine} onQuery={(sql) => (setDraft(sql), setView('query'))} />
       ) : (
-        <QueryView project={project} db={chosen.name} role={chosen.name} draft={draft} key={chosen.name} />
+        <QueryView project={project} db={chosen.name} engine={d.engine} draft={draft} key={chosen.name} />
       )}
     </main>
   )
@@ -174,6 +186,8 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
   const [busy, run] = useBusy<'backup'>()
   const { change } = useRole()
   const look = state(d.container)
+  const lite = d.engine === 'sqlite'
+  const engine = engineName[d.engine]
   const running = data.backups.some((b) => b.state === 'running')
   const redeploy = () =>
     confirm({
@@ -199,16 +213,16 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
     }).then((ok) => ok && toast('Restarted the database'))
   const remove = () =>
     confirm({
-      title: `Delete ${project}'s Postgres?`,
-      body: <p>Every database on it is deleted. A last backup of each is kept.</p>,
-      action: 'Delete Postgres',
+      title: `Delete ${project}'s ${engine}?`,
+      body: <p>{lite ? 'Every database is' : 'Every database on it is'} deleted. A last backup of each is kept.</p>,
+      action: `Delete ${engine}`,
       working: 'Backing up and deleting…',
       danger: true,
       run: async () => {
         await api(databasePath(project), { method: 'DELETE' })
         reload()
       },
-    }).then((ok) => ok && toast("Deleted the project's Postgres"))
+    }).then((ok) => ok && toast(`Deleted the project's ${engine}`))
   const backUp = () =>
     run('backup', async () => {
       try {
@@ -221,10 +235,10 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
       }
     })
   const items: MenuItem[] = [
-    { label: 'Change memory', onSelect: () => setResizing(true) },
-    { label: 'Restart', icon: <RollBack />, onSelect: restart },
-    'separator',
-    { label: 'Delete Postgres', icon: <Trash />, danger: true, onSelect: remove },
+    ...(lite
+      ? []
+      : ([{ label: 'Change memory', onSelect: () => setResizing(true) }, { label: 'Restart', icon: <RollBack />, onSelect: restart }, 'separator'] as MenuItem[])),
+    { label: `Delete ${engine}`, icon: <Trash />, danger: true, onSelect: remove },
   ]
   const used = d.container.memory_bytes ?? 0
   return (
@@ -245,7 +259,14 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
       )}
       <section className="panel">
         <div className="card-head">
-          <h2 className="t-small t-strong">Postgres {d.version}</h2>
+          {lite ? (
+            <div className="title">
+              <h2 className="t-small t-strong">SQLite</h2>
+              <span className="t-note">{size(d.data_bytes)} on disk</span>
+            </div>
+          ) : (
+            <h2 className="t-small t-strong">Postgres {d.version}</h2>
+          )}
           <div className="card-actions">
             <Gate allow={change} reason={viewerCant('back up databases')}>
               <button className="btn quiet" disabled={busy === 'backup' || running} onClick={backUp}>
@@ -253,11 +274,11 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
                 {busy === 'backup' || running ? 'Backing up…' : 'Back up now'}
               </button>
             </Gate>
-            {change && <Menu label="More for Postgres" items={items} />}
+            {change && <Menu label={`More for ${engine}`} items={items} />}
           </div>
         </div>
-        <div className="details database-details">
-          <div className="details-row">
+        {(!lite || d.problem) && <div className="details database-details">
+          {!lite && <div className="details-row">
             <Field label="Status">
               <span className="line">
                 <i className={'swatch ' + look.swatch} aria-hidden />
@@ -282,12 +303,12 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
                 {d.connections.toLocaleString('en-GB')} of {d.max_connections.toLocaleString('en-GB')}
               </span>
             </Field>
-          </div>
+          </div>}
           {d.problem && <span className="t-caption run-why">{d.problem}</span>}
-        </div>
+        </div>}
       </section>
       <Databases project={project} data={data} d={d} now={now} reload={reload} onBrowse={onBrowse} />
-      <Backups project={project} data={data} now={now} reload={reload} restorable />
+      <Backups project={project} data={data} now={now} reload={reload} />
       {resizing && (
         <MemoryDialog
           title="Change the database's memory"
@@ -308,12 +329,13 @@ function Overview({ project, data, d, now, reload, onBrowse }: {
   )
 }
 
-function Backups({ project, data, now, reload, restorable }: {
+// Backups lists them, newest first. One goes back only into the engine it
+// came from.
+function Backups({ project, data, now, reload }: {
   project: string
   data: DatabaseView
   now: number
   reload: () => void
-  restorable: boolean
 }) {
   const paged = usePaged(data.backups, PAGE, data.backups.length)
   const hour = String(data.nightly_at).padStart(2, '0')
@@ -342,7 +364,7 @@ function Backups({ project, data, now, reload, restorable }: {
               <span />
             </div>
             {paged.shown.map((b) => (
-              <BackupRow key={b.id} b={b} project={project} now={now} reload={reload} restorable={restorable} />
+              <BackupRow key={b.id} b={b} project={project} now={now} reload={reload} restorable={b.engine === data.database?.engine} />
             ))}
           </div>
           <Paging paged={paged} noun="backup" />
@@ -510,7 +532,7 @@ function Databases({ project, data, d, now, reload, onBrowse }: {
             { label: 'Open', onSelect: () => setOpen(x.name) },
             { label: 'Browse data', onSelect: () => onBrowse(x.name) },
             { label: 'Copy URL', icon: <Copy />, onSelect: () => copyURL(x) },
-            { label: 'Make an external URL', icon: <Visit />, onSelect: () => external(x), disabled: !data.external },
+            ...(d.engine === 'sqlite' ? [] : ([{ label: 'Make an external URL', icon: <Visit />, onSelect: () => external(x), disabled: !data.external }] as MenuItem[])),
             { label: 'Change', icon: <Pencil />, onSelect: () => setEditing(x) },
             'separator',
             { label: 'Delete database', icon: <Trash />, danger: true, onSelect: () => remove(x) },
@@ -537,6 +559,7 @@ function Databases({ project, data, d, now, reload, onBrowse }: {
         <DatabaseSheet
           project={project}
           data={data}
+          lite={d.engine === 'sqlite'}
           x={d.databases.find((x) => x.name === open)!}
           index={d.databases.findIndex((x) => x.name === open)}
           count={d.databases.length}
@@ -704,9 +727,10 @@ function DatabaseDialog({ project, all, editing, onClose, onDone }: {
 
 // DatabaseSheet is one database, opened: what it serves, how apps reach
 // it, and the URLs services outside Pier reach it by.
-function DatabaseSheet({ project, data, x, index, count, now, onMove, onClose, onBrowse, onChange, onDelete, onExternal, reload }: {
+function DatabaseSheet({ project, data, lite, x, index, count, now, onMove, onClose, onBrowse, onChange, onDelete, onExternal, reload }: {
   project: string
   data: DatabaseView
+  lite: boolean
   x: ProjectDatabase
   index: number
   count: number
@@ -802,16 +826,29 @@ function DatabaseSheet({ project, data, x, index, count, now, onMove, onClose, o
             <span className="t-quiet">URL</span>
             <span className="line file-url">
               <span className="mono" data-tip-cut>
-                postgres://{x.name}:••••@postgres:5432/{x.name}
+                {lite ? `file:${filePath(x.name)}` : `postgres://${x.name}:••••@postgres:5432/${x.name}`}
               </span>
               {change && (
-                <button className="icon-btn bare small" aria-label="Copy the URL" data-tip="Copy, with the password" onClick={() => copyURL(`${databasePath(project)}/url?db=${encodeURIComponent(x.name)}`, `${x.name}'s URL`)}>
+                <button className="icon-btn bare small" aria-label="Copy the URL" data-tip={lite ? 'Copy' : 'Copy, with the password'} onClick={() => copyURL(`${databasePath(project)}/url?db=${encodeURIComponent(x.name)}`, `${x.name}'s URL`)}>
                   <Copy />
                 </button>
               )}
             </span>
           </div>
-          <div className="db-field">
+          {lite && (
+            <div className="db-field">
+              <span className="t-quiet">Path</span>
+              <span className="line file-url">
+                <span className="mono" data-tip-cut>
+                  {filePath(x.name)}
+                </span>
+                <button className="icon-btn bare small" aria-label="Copy the path" data-tip={x.environments.length ? `Also in ${pathVariable(x.variable)}` : 'Copy'} onClick={() => copy(filePath(x.name), `${x.name}'s path`)}>
+                  <Copy />
+                </button>
+              </span>
+            </div>
+          )}
+          {!lite && <div className="db-field">
             <span className="t-quiet">External URL</span>
             {ext ? (
               <span className="line file-url">
@@ -843,23 +880,26 @@ function DatabaseSheet({ project, data, x, index, count, now, onMove, onClose, o
                 )}
               </span>
             )}
-          </div>
+          </div>}
         </div>
       </div>
     </Sheet>
   )
 }
 
-// MemoryDialog picks a database's memory limit.
-function MemoryDialog({ title, action, working, choices, initial, onClose, run }: {
+// MemoryDialog picks a database's memory limit, and for a new one whether
+// it's SQLite or Postgres.
+function MemoryDialog({ title, action, working, pickEngine, choices, initial, onClose, run }: {
   title: string
   action: string
   working: string
+  pickEngine?: boolean
   choices: number[]
   initial: number
   onClose: () => void
-  run: (memoryMB: number) => Promise<void>
+  run: (memoryMB: number, engine: Engine) => Promise<void>
 }) {
+  const [engine, setEngine] = useState<Engine>(pickEngine ? 'sqlite' : 'postgres')
   const [value, setValue] = useState(initial)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -868,7 +908,7 @@ function MemoryDialog({ title, action, working, choices, initial, onClose, run }
     setBusy(true)
     setProblem('')
     try {
-      await run(value)
+      await run(value, engine)
     } catch (err) {
       setProblem(err instanceof Error ? err.message : "Can't reach pierd.")
       setBusy(false)
@@ -898,7 +938,18 @@ function MemoryDialog({ title, action, working, choices, initial, onClose, run }
         </>
       }
     >
-      <div className="field">
+      {pickEngine && (
+        <div className="role-choices" role="radiogroup" aria-label="Which database">
+          {(['sqlite', 'postgres'] as const).map((e) => (
+            <label key={e} className="check role-choice">
+              <input type="radio" name="engine" checked={engine === e} onChange={() => setEngine(e)} autoFocus={e === 'sqlite'} />
+              <span>{engineName[e]}</span>
+              <span className="t-note">{engineDoes[e]}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {engine === 'postgres' && <div className="field">
         <span className="field-label">Memory</span>
         <div className="seg" role="radiogroup" aria-label="Memory">
           {choices.map((n) => (
@@ -908,7 +959,7 @@ function MemoryDialog({ title, action, working, choices, initial, onClose, run }
           ))}
         </div>
         <span className="t-note">256 MB suits most apps.</span>
-      </div>
+      </div>}
     </Dialog>
   )
 }

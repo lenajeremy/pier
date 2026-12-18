@@ -200,6 +200,10 @@ func (a *API) ghRepos(ctx context.Context, app githubApp) (githubCatalog, error)
 	if err != nil {
 		return catalog, err
 	}
+	called, err := a.Store.ProjectNames(ctx)
+	if err != nil {
+		return catalog, err
+	}
 
 	for page := 1; ; page++ {
 		var installs []githubInstallation
@@ -222,10 +226,11 @@ func (a *API) ghRepos(ctx context.Context, app githubApp) (githubCatalog, error)
 				}
 				for _, r := range list.Repositories {
 					r.Installation = inst.ID
-					r.Projects, err = a.Store.GitHubProjects(ctx, r.ID)
+					keys, err := a.Store.GitHubProjects(ctx, r.ID)
 					if err != nil {
 						return catalog, err
 					}
+					r.Projects = namesOf(called, keys)
 					catalog.Repositories = append(catalog.Repositories, r)
 				}
 				if len(list.Repositories) < 100 {

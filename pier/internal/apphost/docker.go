@@ -23,6 +23,7 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 )
@@ -130,6 +131,27 @@ func appPort(env []string, exposed map[string]struct{}) (network.Port, error) {
 // unset, so one runaway app cannot OOM-kill the rest of the server.
 const DefaultMemoryMB = 1024
 
+// Mount is a folder on this server that a container sees at Target, and
+// can write to.
+type Mount struct{ Source, Target string }
+
+// Access is what a container needs to reach its project's databases.
+type Access struct {
+	// Networks are joined as well as the network every app is on: the
+	// project's own, when it has Postgres.
+	Networks []string
+	// Mounts are the folders its SQLite databases are in.
+	Mounts []Mount
+}
+
+func (a Access) mounts() []mount.Mount {
+	var out []mount.Mount
+	for _, m := range a.Mounts {
+		out = append(out, mount.Mount{Type: mount.TypeBind, Source: m.Source, Target: m.Target})
+	}
+	return out
+}
+
 // StartOptions configures resource limits and startup overrides for a container.
 // MemoryMB 0 applies DefaultMemoryMB; negative disables the memory limit.
 type StartOptions struct {
@@ -138,9 +160,7 @@ type StartOptions struct {
 	HealthOff    bool // check only that the process runs and listens
 	MemoryMB     int
 	CPUs         float64
-	// Networks are joined as well as the network every app is on: the
-	// project's own, when it has a database.
-	Networks []string
+	Access
 }
 
 // ContainerStatus summarizes the live state of an application container.
@@ -233,7 +253,7 @@ func (h *Host) StartWithOptions(ctx context.Context, name string, env []string, 
 		config.Cmd = []string{opts.StartCommand}
 	}
 	host := &container.HostConfig{NetworkMode: container.NetworkMode(h.owner), PortBindings: network.PortMap{port: {{HostIP: loopback, HostPort: published}}},
-		RestartPolicy: restartPolicy, SecurityOpt: []string{"no-new-privileges"}, Resources: resolveResources(opts),
+		RestartPolicy: restartPolicy, SecurityOpt: []string{"no-new-privileges"}, Resources: resolveResources(opts), Mounts: opts.mounts(),
 		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "2"}}}
 	created, err := c.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Image: img.ID, Config: config, HostConfig: host})
 	if err != nil {

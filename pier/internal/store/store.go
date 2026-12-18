@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"pier/internal/names"
 )
 
 // Deployment statuses.
@@ -58,6 +60,14 @@ type Deployment struct {
 	Source    string    `json:"source"`            // git, github or cli
 	Plan      string    `json:"plan,omitempty"`    // JSON: what the build ran
 	SentBy    string    `json:"sent_by,omitempty"` // who uploaded or rebuilt it, by name; empty for a push
+	// Label is what the project was called when this was made. Its own
+	// address keeps it, so a rename doesn't break links to a deployment.
+	Label string `json:"-"`
+}
+
+// Host is the deployment's own address under base, which never changes.
+func (d Deployment) Host(base string) string {
+	return names.Deployment(orDefault(d.Label, d.Project), d.ID, base)
 }
 
 type Alias struct {
@@ -539,6 +549,29 @@ var migrations = []string{
 		sent_to  TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX alert_rule_incidents_by_rule ON alert_rule_incidents(rule, fired_at);`,
+
+	// 27: projects can be renamed. Everything is filed under projects.name,
+	// and so are containers, volumes and sealed values outside this database,
+	// so that stays as it was made, and title is what the project is called.
+	// The names it had before still find it. A deployment remembers the name
+	// its own address was made with, so that address never changes.
+	`ALTER TABLE projects ADD COLUMN title TEXT NOT NULL DEFAULT '';
+	UPDATE projects SET title=name;
+	CREATE UNIQUE INDEX projects_by_title ON projects(title);
+	-- An older pierd, back after an update that was undone, knows no title.
+	CREATE TRIGGER projects_titled AFTER INSERT ON projects WHEN NEW.title='' BEGIN
+		UPDATE projects SET title=name WHERE name=NEW.name;
+	END;
+	CREATE TABLE former_names (
+		name    TEXT PRIMARY KEY,
+		project TEXT NOT NULL REFERENCES projects(name) ON DELETE CASCADE,
+		at      INTEGER NOT NULL
+	);
+	ALTER TABLE deployments ADD COLUMN label TEXT NOT NULL DEFAULT '';
+	UPDATE deployments SET label=project;`,
+	// 28: a project's database can be SQLite, files its apps open themselves,
+	// instead of a Postgres server.
+	`ALTER TABLE databases ADD COLUMN engine TEXT NOT NULL DEFAULT 'postgres';`,
 }
 
 // Open opens (and if needed creates) the database at path.
@@ -594,15 +627,34 @@ func orDefault(v, def string) string {
 	return v
 }
 
-// EnsureProject creates the project if it doesn't exist yet.
-func (s *Store) EnsureProject(ctx context.Context, name string) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO projects(name, created_at) VALUES(?, ?) ON CONFLICT(name) DO NOTHING`,
-		name, time.Now().UnixMilli())
-	return err
+// EnsureProject returns the key of the project called name, creating the
+// project if there isn't one.
+func (s *Store) EnsureProject(ctx context.Context, name string) (string, error) {
+	p, err := s.FindProject(ctx, name)
+	if err == nil {
+		return p.Key, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	key, err := insertProject(ctx, tx, Project{Name: name})
+	if errors.Is(err, ErrExists) { // made a moment ago by someone else
+		tx.Rollback()
+		p, err := s.FindProject(ctx, name)
+		return p.Key, err
+	}
+	if err != nil {
+		return "", err
+	}
+	return key, tx.Commit()
 }
 
-// Projects lists project names, oldest first.
+// Projects lists the projects' keys, oldest first.
 func (s *Store) Projects(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT name FROM projects ORDER BY created_at, name`)
 	if err != nil {
@@ -634,9 +686,9 @@ func insertDeployment(ctx context.Context, db execer, d Deployment) error {
 		d.CreatedAt = time.Now()
 	}
 	_, err := db.ExecContext(ctx,
-		`INSERT INTO deployments(id, project, branch, commit_sha, message, status, created_at, target, source, sent_by)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.ID, d.Project, d.Branch, d.Commit, d.Message, d.Status, d.CreatedAt.UnixMilli(), d.Target, orDefault(d.Source, SourceGit), d.SentBy)
+		`INSERT INTO deployments(id, project, branch, commit_sha, message, status, created_at, target, source, sent_by, label)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?,''), (SELECT title FROM projects WHERE name=?), ''))`,
+		d.ID, d.Project, d.Branch, d.Commit, d.Message, d.Status, d.CreatedAt.UnixMilli(), d.Target, orDefault(d.Source, SourceGit), d.SentBy, d.Label, d.Project)
 	return err
 }
 
@@ -649,13 +701,13 @@ func (s *Store) FinishDeployment(ctx context.Context, d Deployment) error {
 	return err
 }
 
-const deploymentCols = `id, project, branch, commit_sha, message, status, framework, files, bytes, build_ms, error, created_at, target, source, plan, sent_by, COALESCE((SELECT r.name FROM app_resources r WHERE r.deployment=id),'')`
+const deploymentCols = `id, project, branch, commit_sha, message, status, framework, files, bytes, build_ms, error, created_at, target, source, plan, sent_by, label, COALESCE((SELECT r.name FROM app_resources r WHERE r.deployment=id),'')`
 
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
 	var created int64
 	err := sc.Scan(&d.ID, &d.Project, &d.Branch, &d.Commit, &d.Message, &d.Status,
-		&d.Framework, &d.Files, &d.Bytes, &d.BuildMS, &d.Error, &created, &d.Target, &d.Source, &d.Plan, &d.SentBy, &d.Runtime)
+		&d.Framework, &d.Files, &d.Bytes, &d.BuildMS, &d.Error, &created, &d.Target, &d.Source, &d.Plan, &d.SentBy, &d.Label, &d.Runtime)
 	d.CreatedAt = time.UnixMilli(created)
 	return d, err
 }
@@ -707,9 +759,34 @@ func (s *Store) LatestPerBranch(ctx context.Context) ([]Deployment, error) {
 		ORDER BY project, branch`)
 }
 
+// PointAddress points production's address, or a branch's, at a deployment.
+// The address is worked out in the same transaction, so a rename that lands
+// during a build can't leave the build at the old one. It returns the host.
+func (s *Store) PointAddress(ctx context.Context, a Alias, base string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	p, err := scanProject(tx.QueryRowContext(ctx, `SELECT `+projectCols+` FROM projects WHERE name = ?`, a.Project))
+	if err != nil {
+		return "", err
+	}
+	a.Host = names.Production(p.Label(), base)
+	if a.Kind == KindBranch {
+		a.Host = names.Branch(p.Name, a.Branch, base)
+	}
+	if err := setAlias(ctx, tx, a); err != nil {
+		return "", err
+	}
+	return a.Host, tx.Commit()
+}
+
 // SetAlias points host at a deployment, creating the alias if needed.
-func (s *Store) SetAlias(ctx context.Context, a Alias) error {
-	_, err := s.db.ExecContext(ctx, `
+func (s *Store) SetAlias(ctx context.Context, a Alias) error { return setAlias(ctx, s.db, a) }
+
+func setAlias(ctx context.Context, db execer, a Alias) error {
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO aliases(host, project, kind, branch, deployment_id, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?)
 		ON CONFLICT(host) DO UPDATE SET deployment_id = excluded.deployment_id,

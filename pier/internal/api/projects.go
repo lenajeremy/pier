@@ -20,6 +20,61 @@ import (
 
 func validProject(name string) bool { return names.ValidProject(name) }
 
+// projectNames are the names a request's project goes by: the one in the
+// address, which may be one it had before, and the one it has now.
+type projectNames struct{ asked, called string }
+
+// resolveProject finds the project a request's address names. From here on
+// {project} is the key everything is filed under, so no handler looks
+// anything up by a name that can change. calledName is the name to show.
+// A name that can't be a project's is left for the handler to refuse.
+func (a *API) resolveProject(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	asked := r.PathValue("project")
+	if !validProject(asked) {
+		return r, true
+	}
+	p, err := a.Store.FindProject(r.Context(), asked)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "there's no project called " + asked})
+		return r, false
+	}
+	if err != nil {
+		a.fail(w, err)
+		return r, false
+	}
+	r = r.WithContext(context.WithValue(r.Context(), projectKey, projectNames{asked: asked, called: p.Name}))
+	r.SetPathValue("project", p.Key)
+	return r, true
+}
+
+// calledName is what the request's project is called now.
+func calledName(r *http.Request) string {
+	if n, ok := r.Context().Value(projectKey).(projectNames); ok {
+		return n.called
+	}
+	return r.PathValue("project")
+}
+
+// askedName is the project's name as the request's address has it.
+func askedName(r *http.Request) string {
+	if n, ok := r.Context().Value(projectKey).(projectNames); ok {
+		return n.asked
+	}
+	return r.PathValue("project")
+}
+
+// namesOf is what the projects filed under keys are called, in order.
+func namesOf(called map[string]string, keys []string) []string {
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if n := called[k]; n != "" {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // Deployment roles: what a deployment is to its project right now.
 const (
 	RoleProduction = "production" // production's address points at it
@@ -32,9 +87,12 @@ const (
 // Deployment is a deployment as the dashboard shows it.
 type Deployment struct {
 	store.Deployment
-	Role string `json:"role"`
-	Host string `json:"host"` // its own permanent address; empty if it didn't build
-	URL  string `json:"url"`
+	// Called is the project's name. It's the "project" anyone reads, in
+	// place of the key the deployment is filed under.
+	Called string `json:"project"`
+	Role   string `json:"role"`
+	Host   string `json:"host"` // its own permanent address; empty if it didn't build
+	URL    string `json:"url"`
 }
 
 // Address is one address of a project and what it serves.
@@ -49,7 +107,8 @@ type Address struct {
 
 // projectState is everything known about one project, worked out once.
 type projectState struct {
-	name             string
+	key              string // what it's filed under
+	name             string // what it's called
 	label            string // production's name under the base domain
 	productionBranch string
 	rolledBackFrom   string
@@ -58,16 +117,16 @@ type projectState struct {
 	branches         []Address // newest first
 }
 
-func (a *API) loadProject(r *http.Request, name string, aliases []store.Alias) (projectState, error) {
-	ps := projectState{name: name, label: name, productionBranch: a.Deployer.ProductionBranch}
-	if p, err := a.Store.Project(r.Context(), name); err == nil {
-		ps.label = p.Label()
+func (a *API) loadProject(r *http.Request, key string, aliases []store.Alias) (projectState, error) {
+	ps := projectState{key: key, name: key, label: key, productionBranch: a.Deployer.ProductionBranch}
+	if p, err := a.Store.Project(r.Context(), key); err == nil {
+		ps.name, ps.label = p.Name, p.Label()
 		if p.ProductionBranch != "" {
 			ps.productionBranch = p.ProductionBranch
 		}
 		ps.rolledBackFrom = p.RolledBackFrom
 	}
-	ds, err := a.Store.Deployments(r.Context(), name)
+	ds, err := a.Store.Deployments(r.Context(), key)
 	if err != nil {
 		return ps, err
 	}
@@ -81,7 +140,7 @@ func (a *API) loadProject(r *http.Request, name string, aliases []store.Alias) (
 	}
 	pointed := map[string]string{} // deployment ID -> role
 	for _, al := range aliases {
-		if al.Project != name {
+		if al.Project != key {
 			continue
 		}
 		if al.Kind == store.KindProduction {
@@ -92,7 +151,7 @@ func (a *API) loadProject(r *http.Request, name string, aliases []store.Alias) (
 	}
 	byID := map[string]int{}
 	for _, d := range ds {
-		dep := Deployment{Deployment: d}
+		dep := Deployment{Deployment: d, Called: ps.name}
 		switch {
 		case d.Status == store.Building:
 			dep.Role = RoleBuilding
@@ -104,14 +163,14 @@ func (a *API) loadProject(r *http.Request, name string, aliases []store.Alias) (
 			dep.Role = RoleKept
 		}
 		if d.Status == store.Ready {
-			dep.Host = names.Deployment(name, d.ID, a.Deployer.Domain)
+			dep.Host = d.Host(a.Deployer.Domain)
 			dep.URL = a.Deployer.URL(dep.Host)
 		}
 		byID[d.ID] = len(ps.deployments)
 		ps.deployments = append(ps.deployments, dep)
 	}
 	for _, al := range aliases {
-		if al.Project != name {
+		if al.Project != key {
 			continue
 		}
 		addr := Address{Host: al.Host, URL: a.Deployer.URL(al.Host), Kind: al.Kind, Branch: al.Branch, UpdatedAt: al.UpdatedAt}
@@ -183,7 +242,7 @@ func (ps projectState) status() string {
 
 func (a *API) projects(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	names_, err := a.Store.Projects(ctx)
+	keys, err := a.Store.Projects(ctx)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -194,15 +253,15 @@ func (a *API) projects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []map[string]any{}
-	for _, name := range names_ {
-		ps, err := a.loadProject(r, name, aliases)
+	for _, key := range keys {
+		ps, err := a.loadProject(r, key, aliases)
 		if err != nil {
 			a.fail(w, err)
 			return
 		}
 		host := names.Production(ps.label, a.Deployer.Domain)
 		p := map[string]any{
-			"name": name, "address": host, "url": a.Deployer.URL(host),
+			"name": ps.name, "address": host, "url": a.Deployer.URL(host),
 			"status": ps.status(), "deployments": len(ps.deployments),
 			"latest": nil, "production": nil,
 		}
@@ -246,7 +305,7 @@ func (a *API) project(w http.ResponseWriter, r *http.Request) {
 		github = map[string]any{"repo": repo, "queued": queued, "approval": approval}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"name": name, "address": host, "url": a.Deployer.URL(host),
+		"name": ps.name, "address": host, "url": a.Deployer.URL(host),
 		"github":            github,
 		"production_branch": ps.productionBranch,
 		"rolled_back_from":  ps.rolledBackFrom,
@@ -341,7 +400,7 @@ func (a *API) deployments(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": name, "deployments": nonNil(ps.deployments)})
+	writeJSON(w, http.StatusOK, map[string]any{"project": ps.name, "deployments": nonNil(ps.deployments)})
 }
 
 // deployment is one deployment's page: its details and every address that
@@ -354,7 +413,7 @@ func (a *API) deployment(w http.ResponseWriter, r *http.Request) {
 	}
 	i := slices.IndexFunc(ps.deployments, func(d Deployment) bool { return d.ID == id })
 	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " has no deployment " + id})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": ps.name + " has no deployment " + id})
 		return
 	}
 	d := ps.deployments[i]
@@ -396,7 +455,7 @@ func (a *API) deploymentLog(w http.ResponseWriter, r *http.Request) {
 	}
 	i := slices.IndexFunc(ps.deployments, func(d Deployment) bool { return d.ID == id })
 	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " has no deployment " + id})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": ps.name + " has no deployment " + id})
 		return
 	}
 	hide, err := a.valueHider(r, name)
@@ -450,7 +509,7 @@ func (a *API) deploymentRuntimeLog(w http.ResponseWriter, r *http.Request) {
 	}
 	i := slices.IndexFunc(ps.deployments, func(d Deployment) bool { return d.ID == id })
 	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " has no deployment " + id})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": ps.name + " has no deployment " + id})
 		return
 	}
 	d := ps.deployments[i]
@@ -523,7 +582,7 @@ func (a *API) deploymentRestart(w http.ResponseWriter, r *http.Request) {
 	}
 	i := slices.IndexFunc(ps.deployments, func(d Deployment) bool { return d.ID == id })
 	if i < 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " has no deployment " + id})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": ps.name + " has no deployment " + id})
 		return
 	}
 	d := ps.deployments[i]
@@ -565,6 +624,7 @@ func (a *API) healthOf(ctx context.Context, deployment string) *store.Health {
 	if !ok {
 		return nil
 	}
+	h.Project = a.Store.ProjectName(ctx, h.Project)
 	return &h
 }
 

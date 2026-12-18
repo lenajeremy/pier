@@ -8,6 +8,9 @@
 //	pier board                      every address and what it serves
 //	pier deployments [PROJECT]      a project's deployments, newest first
 //	pier jobs [PROJECT]             a project's scheduled jobs (run NAME runs one now)
+//	pier rename [PROJECT] NAME      call a project something else
+//	pier address [NAME]             where production is, or move it
+//	pier delete [PROJECT]           delete a project and everything it has
 //	pier logout                     forget this computer's sign-in
 //	pier version                    this pier's release, and its server's
 package main
@@ -114,6 +117,12 @@ func main() {
 		err = storageCmd(os.Args[2:])
 	case "env":
 		err = envCmd(os.Args[2:])
+	case "rename":
+		err = renameCmd(os.Args[2:])
+	case "address":
+		err = addressCmd(os.Args[2:])
+	case "delete":
+		err = deleteCmd(os.Args[2:])
 	case "docs":
 		err = docsCmd(os.Args[2:])
 	case "version":
@@ -169,13 +178,16 @@ func commandReferenceGroups() []commandGroup {
 			{"pier env rm NAME...", "Remove variables"},
 		}},
 		{"Database", [][2]string{
-			{"pier db [PROJECT]", "The project's Postgres and its databases"},
-			{"pier db create [PROJECT]", "Give the project Postgres"},
+			{"pier db [PROJECT]", "The project's databases"},
+			{"pier db create --sqlite [PROJECT]", "Give a small project SQLite"},
+			{"pier db create --postgres [PROJECT]", "Give the project a Postgres server"},
 			{"pier db add NAME [PROJECT]", "Add a database, linked to the environments you say"},
 			{"pier db external [PROJECT]", "Make a URL for a service outside Pier"},
 			{"pier db link NAME [PROJECT]", "Change what a database serves (--env, --var)"},
-			{"pier db tunnel [PROJECT]", "Reach a database from this computer"},
-			{"pier db psql [PROJECT]", "Open psql on a database"},
+			{"pier db query SQL [PROJECT]", "Run SQL on a database"},
+			{"pier db pull [PROJECT]", "Save a copy of a SQLite database here"},
+			{"pier db tunnel [PROJECT]", "Reach a Postgres database from this computer"},
+			{"pier db psql [PROJECT]", "Open psql on a Postgres database"},
 		}},
 		{"Storage", [][2]string{
 			{"pier storage [PROJECT]", "The project's buckets on Cloudflare R2"},
@@ -186,6 +198,11 @@ func commandReferenceGroups() []commandGroup {
 		{"Jobs", [][2]string{
 			{"pier jobs [PROJECT]", "A project's scheduled jobs and their last runs"},
 			{"pier jobs run NAME", "Run a job now and print its output"},
+		}},
+		{"Project", [][2]string{
+			{"pier rename [PROJECT] NAME", "Rename a project (--keep-address to leave it there)"},
+			{"pier address [NAME]", "Where production is, or move it to NAME"},
+			{"pier delete [PROJECT]", "Delete a project and everything it has"},
 		}},
 		{"Help", [][2]string{
 			{"pier docs", "How Pier works, for people and coding agents"},

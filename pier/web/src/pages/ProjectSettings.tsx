@@ -4,7 +4,7 @@ import { useData } from '../lib/data'
 import { Link, navigate } from '../lib/router'
 import { BuildFields } from '../components/BuildFields'
 import type { Folders } from '../components/FolderPicker'
-import { Dialog } from '../components/Dialog'
+import { DeleteDialog, RenameDialog } from '../components/ProjectDialogs'
 import { Spinner } from '../components/Spinner'
 import { toast } from '../components/Toast'
 import { Problem, Skeleton } from '../components/ui'
@@ -18,7 +18,7 @@ type Draft = { build: Build; runtime: RuntimeSettings; branch: string }
 // ProjectSettings is the project's Settings tab: the Project and Build
 // panels of D2, the runtime of a server app, and deleting the project.
 // Pier detects how to build on every deploy; anything filled in overrides it.
-export function ProjectSettings({ project, address, onDeleted }: { project: string; address: string; onDeleted?: () => void }) {
+export function ProjectSettings({ project, address, onChanged }: { project: string; address: string; onChanged?: () => void }) {
   const { data, error, reload } = useData<Settings>(`/api/projects/${encodeURIComponent(project)}/settings`)
   // The folders of the repo, or of the last upload, for the root directory.
   // A project with nothing to list yet keeps a plain field.
@@ -26,6 +26,7 @@ export function ProjectSettings({ project, address, onDeleted }: { project: stri
   const [draft, setDraft] = useState<Draft>({ build: empty, runtime: emptyRuntime, branch: '' })
   const [saved, setSaved] = useState<Draft | null>(null)
   const [state, setState] = useState<{ saving?: boolean; error?: string; field?: string }>({})
+  const [renaming, setRenaming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const { change: may } = useRole()
 
@@ -106,16 +107,27 @@ export function ProjectSettings({ project, address, onDeleted }: { project: stri
           <section className="panel form-panel">
             <h2 className="t-small t-strong">Project</h2>
             <div className="form-grid two">
-              <label className="field">
-                <span className="field-label">Project name</span>
-                <input className="input mono" value={project} readOnly tabIndex={-1} />
+              <div className="field">
+                <div className="field-top">
+                  <label className="field-label" htmlFor="project-name">
+                    Project name
+                  </label>
+                  {may && (
+                    <button className="btn quiet small" type="button" onClick={() => setRenaming(true)}>
+                      Rename
+                    </button>
+                  )}
+                </div>
+                <input id="project-name" className="input mono" value={project} readOnly tabIndex={-1} />
                 <span className="t-note">
-                  It lives at {address}. The name is set when the project is made; the address can change under{' '}
+                  It lives at {address}. To change only the address, go to{' '}
                   <Link to={`/projects/${encodeURIComponent(project)}/domains`}>Domains</Link>.
                 </span>
-              </label>
+              </div>
               <label className={field('production_branch')}>
-                <span className="field-label">Production branch</span>
+                <span className="field-top">
+                  <span className="field-label">Production branch</span>
+                </span>
                 <input
                   className="input mono"
                   placeholder={data.default_branch}
@@ -248,7 +260,7 @@ export function ProjectSettings({ project, address, onDeleted }: { project: stri
         <div>
           <h2 className="t-small t-strong">Delete this project</h2>
           <p className="t-caption t-muted">
-            Takes {address} offline and removes every deployment, variable, domain and log of {project}. It can't be undone.
+            Takes {address} offline and removes everything {project} has: deployments, variables, domains, logs, its database and files. It can't be undone.
           </p>
         </div>
         <Gate allow={may} reason={viewerCant('delete projects')}>
@@ -258,84 +270,30 @@ export function ProjectSettings({ project, address, onDeleted }: { project: stri
         </Gate>
       </section>
 
+      {renaming && (
+        <RenameDialog
+          project={project}
+          address={address}
+          onClose={() => setRenaming(false)}
+          onDone={(r) => {
+            onChanged?.()
+            navigate(`/projects/${r.name}/settings`, true)
+            toast(`${project} is called ${r.name} now`)
+          }}
+        />
+      )}
       {deleting && (
         <DeleteDialog
           project={project}
           address={address}
           onClose={() => setDeleting(false)}
           onDone={() => {
-            onDeleted?.()
+            onChanged?.()
             navigate('/')
             toast(`Deleted ${project}`)
           }}
         />
       )}
     </main>
-  )
-}
-
-// Deleting a project is the one action that asks for its name: it takes a
-// live site down and nothing brings it back.
-function DeleteDialog({ project, address, onClose, onDone }: { project: string; address: string; onClose: () => void; onDone: () => void }) {
-  const [typed, setTyped] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState('')
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (typed.trim() !== project) return
-    setBusy(true)
-    setProblem('')
-    try {
-      await api(`/api/projects/${encodeURIComponent(project)}`, { method: 'DELETE' })
-      onDone()
-    } catch (err) {
-      setProblem(err instanceof ApiError ? err.message : "Can't reach pierd.")
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog
-      title={`Delete ${project}?`}
-      busy={busy}
-      onClose={onClose}
-      onSubmit={submit}
-      footer={
-        <>
-          <button className="btn quiet medium" type="button" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn danger medium" type="submit" disabled={busy || typed.trim() !== project}>
-            {busy && <Spinner />}
-            {busy ? 'Deleting…' : 'Delete project'}
-          </button>
-        </>
-      }
-    >
-      <p>
-        {address} and every preview go offline at once. Pier stops the project's containers and deletes all of its
-        deployments, variables, domains and logs. Nothing brings them back.
-      </p>
-      <label className={'field' + (problem ? ' error' : '')}>
-        <span className="field-label">
-          Type <span className="mono">{project}</span> to confirm
-        </span>
-        <input
-          className="input mono"
-          value={typed}
-          onChange={(e) => {
-            setTyped(e.target.value)
-            setProblem('')
-          }}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoComplete="off"
-        />
-        {problem && (
-          <span className="field-message" role="alert">
-            {problem}
-          </span>
-        )}
-      </label>
-    </Dialog>
   )
 }

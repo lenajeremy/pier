@@ -347,7 +347,7 @@ func (m *Manager) Add(ctx context.Context, project string, spec Spec, by string)
 	}
 	for _, o := range others {
 		if o.Name == spec.Name {
-			return store.Bucket{}, fmt.Errorf("%s already has a bucket called %s", project, spec.Name)
+			return store.Bucket{}, fmt.Errorf("%s already has a bucket called %s", m.Store.ProjectName(ctx, project), spec.Name)
 		}
 	}
 	if spec.Prefix == "" {
@@ -371,9 +371,10 @@ func (m *Manager) Add(ctx context.Context, project string, spec Spec, by string)
 	if err != nil {
 		return store.Bucket{}, err
 	}
-	name := bucketName(a.Prefix, project, spec.Name, "")
+	called := m.Store.ProjectName(ctx, project)
+	name := bucketName(a.Prefix, called, spec.Name, "")
 	if taken[name] {
-		name = bucketName(a.Prefix, project, spec.Name, nameSuffix())
+		name = bucketName(a.Prefix, called, spec.Name, nameSuffix())
 	}
 	var undo []func()
 	fail := func(err error) (store.Bucket, error) {
@@ -387,7 +388,7 @@ func (m *Manager) Add(ctx context.Context, project string, spec Spec, by string)
 	if exists(err) {
 		// Left on the account by something else, or made a moment ago for
 		// another project: this one takes a name of its own.
-		name = bucketName(a.Prefix, project, spec.Name, nameSuffix())
+		name = bucketName(a.Prefix, called, spec.Name, nameSuffix())
 		err = cf.CreateBucket(ctx, name)
 	}
 	if err != nil {
@@ -398,7 +399,7 @@ func (m *Manager) Add(ctx context.Context, project string, spec Spec, by string)
 	if err != nil {
 		return fail(err)
 	}
-	id, value, err := cf.CreateKey(ctx, "pier "+project+" "+spec.Name, group, []string{name})
+	id, value, err := cf.CreateKey(ctx, "pier "+called+" "+spec.Name, group, []string{name})
 	if err != nil {
 		return fail(fmt.Errorf("couldn't make the bucket's key: %w", err))
 	}

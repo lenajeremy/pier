@@ -25,6 +25,18 @@ With nothing after it, `pier` opens a view of all your projects in the terminal.
 | `pier rollback --undo` | Undo that |
 | `pier restart` | Restart the app without building |
 
+## Projects
+
+| Command | What it does |
+| --- | --- |
+| `pier rename NEW` | Rename this folder's project. `pier rename OLD NEW` renames any. |
+| `pier rename NEW --keep-address` | Rename it, and leave production where it is |
+| `pier address` | Print where production is |
+| `pier address NAME` | Move production to another name. `--reset` goes back. |
+| `pier delete PROJECT` | Delete a project and everything it has |
+
+[Renaming a project](/docs/domains/#rename-a-project) says what moves and what stays.
+
 ## Look
 
 | Command | What it does |
@@ -47,23 +59,26 @@ With nothing after it, `pier` opens a view of all your projects in the terminal.
 
 Add `--env production` or `--env preview` to change only one. [More about variables](/docs/variables/).
 
-## Postgres
+## Databases
 
 | Command | What it does |
 | --- | --- |
 | `pier db` | The project's databases |
-| `pier db create` | Give the project Postgres. `--memory 1024` sets its size. |
+| `pier db create --sqlite` | Give the project SQLite, for a small one |
+| `pier db create --postgres` | Give it Postgres. `--memory 1024` sets its size. |
 | `pier db add NAME` | Add a database. `--env` and `--var` say who gets it, and as what. |
 | `pier db link NAME` | Change who gets it |
-| `pier db tunnel` | Reach it from your computer. `--env .env.local` writes its URL to a file. |
-| `pier db psql` | Open a SQL prompt |
+| `pier db query "SQL"` | Run SQL and print the result |
+| `pier db pull` | SQLite: save a copy on your computer. `--output` names the file. |
+| `pier db tunnel` | Postgres: reach it from your computer. `--env .env.local` writes its URL to a file. |
+| `pier db psql` | Postgres: open a SQL prompt |
 | `pier db url` | Print the URL that apps on Pier use |
-| `pier db external` | Make a URL for something outside Pier |
+| `pier db external` | Postgres: make a URL for something outside Pier |
 | `pier db backup` | Back up every database now |
 | `pier db backups` | List the backups |
 | `pier db rm NAME` | Delete one, after a last backup |
 
-Add `--db NAME` to choose a database. [More about Postgres](/docs/postgres/).
+Add `--db NAME` to choose a database. More about [SQLite](/docs/sqlite/) and [Postgres](/docs/postgres/).
 
 ## File storage
 

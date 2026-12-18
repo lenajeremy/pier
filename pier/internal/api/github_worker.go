@@ -86,7 +86,7 @@ func previewBranch(j store.GitHubJob) string {
 // branch from serving. It waits its turn in the queue, so a build of the
 // same preview that was already running can't bring the address back.
 func (a *API) retirePreview(ctx context.Context, j *store.GitHubJob) error {
-	host := names.Branch(j.Project, previewBranch(*j), a.Deployer.Domain)
+	host := a.Deployer.BranchHost(ctx, j.Project, previewBranch(*j))
 	removed, err := a.Store.RemoveBranchAlias(ctx, j.Project, host)
 	if err != nil {
 		return err
@@ -122,9 +122,9 @@ func (a *API) workGitHub(ctx context.Context, j *store.GitHubJob) error {
 	}
 	statusPath := "/repos/" + repo.Name + "/statuses/" + j.SHA
 	status := func(state, description, link string) error {
-		msg := map[string]string{"state": state, "description": description, "context": "Pier / " + j.Project + " / " + j.Branch}
+		msg := map[string]string{"state": state, "description": description, "context": "Pier / " + project.Name + " / " + j.Branch}
 		if len(msg["context"]) > 100 {
-			msg["context"] = "Pier / " + j.Project
+			msg["context"] = "Pier / " + project.Name
 		}
 		if link != "" {
 			msg["target_url"] = link
@@ -243,11 +243,11 @@ func (a *API) workGitHub(ctx context.Context, j *store.GitHubJob) error {
 	}
 	result := "success"
 	description := "Pier deployment ready."
-	link := a.Deployer.URL(names.Deployment(j.Project, dep.ID, a.Deployer.Domain))
+	link := a.Deployer.URL(dep.Host(a.Deployer.Domain))
 	if dep.Status != store.Ready {
 		result = "failure"
 		description = "Pier build failed."
-		link = a.Deployer.URL(a.Deployer.PierHost) + "/projects/" + j.Project + "/deployments/" + dep.ID
+		link = a.Deployer.URL(a.Deployer.PierHost) + "/projects/" + project.Name + "/deployments/" + dep.ID
 	}
 	if err = status(result, description, link); err != nil {
 		return err
@@ -312,7 +312,7 @@ func (a *API) previewList(ctx context.Context, j store.GitHubJob) (string, error
 	branch := fmt.Sprintf("pr-%d", j.PR)
 	var lines []string
 	for _, project := range projects {
-		host := names.Branch(project, branch, a.Deployer.Domain)
+		host := a.Deployer.BranchHost(ctx, project, branch)
 		dep, serving, err := a.Store.BranchPreview(ctx, project, branch, host)
 		if errors.Is(err, store.ErrNotFound) {
 			continue
@@ -321,9 +321,9 @@ func (a *API) previewList(ctx context.Context, j store.GitHubJob) (string, error
 			return "", err
 		}
 		if !serving {
-			host = names.Deployment(project, dep.ID, a.Deployer.Domain)
+			host = dep.Host(a.Deployer.Domain)
 		}
-		line := "- " + project + ": " + a.Deployer.URL(host)
+		line := "- " + a.Store.ProjectName(ctx, project) + ": " + a.Deployer.URL(host)
 		if len(dep.Commit) >= 7 {
 			line += " (`" + dep.Commit[:7] + "`)"
 		}

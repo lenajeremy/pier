@@ -25,8 +25,8 @@ type JobSpec struct {
 	Env      []string // the project's variables
 	MemoryMB int      // as the app's: 0 is DefaultMemoryMB, negative is no limit
 	CPUs     float64
-	Run      string   // the run's ID, for the label
-	Networks []string // joined as well, as the app does: the project's, when it has a database
+	Run      string // the run's ID, for the label
+	Access          // to the project's databases, as the app has
 }
 
 // ErrNoImage means the deployment's image is gone, so nothing can run in it.
@@ -60,7 +60,7 @@ func (h *Host) RunJob(ctx context.Context, spec JobSpec, emit func(LogLine) erro
 	}
 	host := &container.HostConfig{
 		NetworkMode: container.NetworkMode(h.owner), SecurityOpt: []string{"no-new-privileges"},
-		Resources: resolveResources(StartOptions{MemoryMB: spec.MemoryMB, CPUs: spec.CPUs}),
+		Resources: resolveResources(StartOptions{MemoryMB: spec.MemoryMB, CPUs: spec.CPUs}), Mounts: spec.mounts(),
 		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "1"}},
 	}
 	name := "pier-job-" + strings.ToLower(rand.Text())[:12]

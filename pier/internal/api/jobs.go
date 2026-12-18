@@ -26,8 +26,9 @@ type jobView struct {
 	Running     bool          `json:"running"`
 }
 
-func (a *API) viewJob(j store.Job, last map[int64]store.JobRun, hide func(string) string) jobView {
+func (a *API) viewJob(r *http.Request, j store.Job, last map[int64]store.JobRun, hide func(string) string) jobView {
 	v := jobView{Job: j, Running: a.Jobs != nil && a.Jobs.Running(j.ID)}
+	v.Project = calledName(r)
 	if s, err := jobs.Parse(j.Schedule); err == nil {
 		v.Description = s.Describe(j.Timezone)
 		if j.Enabled {
@@ -40,9 +41,9 @@ func (a *API) viewJob(j store.Job, last map[int64]store.JobRun, hide func(string
 			}
 		}
 	}
-	if r, ok := last[j.ID]; ok {
-		r.Detail = hide(r.Detail)
-		v.LastRun = &r
+	if run, ok := last[j.ID]; ok {
+		run.Detail, run.Project = hide(run.Detail), v.Project
+		v.LastRun = &run
 	}
 	return v
 }
@@ -82,7 +83,7 @@ func (a *API) listJobs(w http.ResponseWriter, r *http.Request) {
 	views := []jobView{}
 	paths := false
 	for _, j := range list {
-		views = append(views, a.viewJob(j, last, hide))
+		views = append(views, a.viewJob(r, j, last, hide))
 		paths = paths || j.Kind == store.JobPath
 	}
 	var production map[string]any
@@ -109,12 +110,12 @@ func (a *API) findJob(w http.ResponseWriter, r *http.Request) (store.Job, bool) 
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " has no job " + r.PathValue("id")})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": calledName(r) + " has no job " + r.PathValue("id")})
 		return store.Job{}, false
 	}
 	j, err := a.Store.JobByID(r.Context(), name, id)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": name + " has no job " + r.PathValue("id")})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": calledName(r) + " has no job " + r.PathValue("id")})
 		return store.Job{}, false
 	}
 	if err != nil {
@@ -139,7 +140,7 @@ func (a *API) getJob(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"job": a.viewJob(j, last, hide)})
+	writeJSON(w, http.StatusOK, map[string]any{"job": a.viewJob(r, j, last, hide)})
 }
 
 var jobName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -259,7 +260,7 @@ func (a *API) saveJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	last, _ := a.Store.LastRuns(ctx, project)
-	writeJSON(w, http.StatusOK, map[string]any{"job": a.viewJob(saved, last, func(s string) string { return s })})
+	writeJSON(w, http.StatusOK, map[string]any{"job": a.viewJob(r, saved, last, func(s string) string { return s })})
 }
 
 func (a *API) deleteJob(w http.ResponseWriter, r *http.Request) {
@@ -330,7 +331,7 @@ func (a *API) jobRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range runs {
-		runs[i].Detail = hide(runs[i].Detail)
+		runs[i].Detail, runs[i].Project = hide(runs[i].Detail), calledName(r)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": runs, "total": total, "page": page, "per": per})
 }
@@ -369,7 +370,7 @@ func (a *API) jobRun(w http.ResponseWriter, r *http.Request) {
 	for i := range lines {
 		lines[i].Text = hide(lines[i].Text)
 	}
-	run.Detail = hide(run.Detail)
+	run.Detail, run.Project = hide(run.Detail), calledName(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"run": run, "lines": lines, "next": from + len(lines), "done": run.Status != store.RunRunning,
 	})

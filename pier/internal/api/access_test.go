@@ -120,6 +120,7 @@ var decisions = map[string]string{
 	"POST /api/projects":                                               "member",
 	"DELETE /api/projects/{project}":                                   "member",
 	"PUT /api/projects/{project}/settings":                             "member",
+	"PUT /api/projects/{project}/name":                                 "member",
 	"PUT /api/projects/{project}/address":                              "member",
 	"POST /api/projects/{project}/deployments":                         "member",
 	"POST /api/projects/{project}/redeploy":                            "member",
@@ -147,6 +148,7 @@ var decisions = map[string]string{
 	"GET /api/projects/{project}/database/tunnel":                      "member",
 	"POST /api/projects/{project}/database":                            "member",
 	"PUT /api/projects/{project}/database":                             "member",
+	"GET /api/projects/{project}/database/copy":                        "member",
 	"DELETE /api/projects/{project}/database":                          "member",
 	"POST /api/projects/{project}/database/restart":                    "member",
 	"POST /api/projects/{project}/database/backups":                    "member",
@@ -298,6 +300,11 @@ var examplePath = strings.NewReplacer(
 // the decisions above. A new route fails here until someone decides.
 func TestEveryRouteHasARoleDecision(t *testing.T) {
 	tm := newTeam(t, true)
+	// The project in examplePath: an address that names none is answered
+	// before its handler.
+	if err := tm.st.CreateProject(context.Background(), store.Project{Name: "demo"}); err != nil {
+		t.Fatal(err)
+	}
 	seen := map[string]bool{}
 	for _, rt := range tm.api.routes() {
 		if seen[rt.pattern] {

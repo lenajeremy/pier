@@ -10,7 +10,7 @@ import (
 func TestPreviewCleanupAndRetry(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
-	if err := s.EnsureProject(ctx, "docs"); err != nil {
+	if _, err := s.EnsureProject(ctx, "docs"); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-31 * 24 * time.Hour)
@@ -80,7 +80,7 @@ func TestSharedLinksAndProjectOverrides(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	for _, name := range []string{"blog", "docs"} {
-		if err := s.EnsureProject(ctx, name); err != nil {
+		if _, err := s.EnsureProject(ctx, name); err != nil {
 			t.Fatal(err)
 		}
 	}

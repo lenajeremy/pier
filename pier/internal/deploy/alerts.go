@@ -34,9 +34,10 @@ func (d *Deployer) reportBuild(ctx context.Context, dep store.Deployment, src So
 		return
 	}
 	prod := dep.Target == store.TargetProduction
+	name := d.Store.ProjectName(ctx, dep.Project)
 	e := alerts.Event{
-		Key: buildKey(dep), Preview: !prod, Project: dep.Project, Branch: dep.Branch, Commit: dep.Commit,
-		Message: dep.Message, Deployment: dep.ID, Link: "/projects/" + dep.Project + "/deployments/" + dep.ID,
+		Key: buildKey(dep), Preview: !prod, Project: name, Branch: dep.Branch, Commit: dep.Commit,
+		Message: dep.Message, Deployment: dep.ID, Link: "/projects/" + name + "/deployments/" + dep.ID,
 	}
 	what := "preview"
 	if prod {
@@ -56,20 +57,20 @@ func (d *Deployer) reportBuild(ctx context.Context, dep store.Deployment, src So
 	}
 	if dep.Status == store.Ready {
 		e.Kind = alerts.DeployRecovered
-		e.Title = dep.Project + ": production deploys work again"
+		e.Title = name + ": production deploys work again"
 		if !prod {
-			e.Title = dep.Project + ": previews of " + orWord(dep.Branch, "pier deploy") + " build again"
+			e.Title = name + ": previews of " + orWord(dep.Branch, "pier deploy") + " build again"
 		}
-		e.Summary = fmt.Sprintf("The %s build of %s%s worked.", what, dep.Project, from)
+		e.Summary = fmt.Sprintf("The %s build of %s%s worked.", what, name, from)
 		d.Alerts.Resolve(ctx, e)
 		return
 	}
 	e.Kind = alerts.DeployFailed
-	e.Title = dep.Project + ": production deploy failed"
+	e.Title = name + ": production deploy failed"
 	if !prod {
-		e.Title = dep.Project + ": preview of " + orWord(dep.Branch, "pier deploy") + " failed"
+		e.Title = name + ": preview of " + orWord(dep.Branch, "pier deploy") + " failed"
 	}
-	e.Summary = fmt.Sprintf("The %s build of %s%s failed after %s.", what, dep.Project, from, seconds(time.Duration(dep.BuildMS)*time.Millisecond))
+	e.Summary = fmt.Sprintf("The %s build of %s%s failed after %s.", what, name, from, seconds(time.Duration(dep.BuildMS)*time.Millisecond))
 	if prod {
 		host := d.ProductionHost(ctx, dep.Project)
 		if serving := d.serving(ctx, host); serving != "" {

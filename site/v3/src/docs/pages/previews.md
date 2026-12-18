@@ -24,7 +24,7 @@ pier env set STRIPE_KEY=sk_test_123 --env preview
 pier env set STRIPE_KEY=sk_live_456 --env production
 ```
 
-Postgres does this for you. Previews get a database called `preview`, so trying out a migration never touches production's data. For files, [add a bucket](/docs/storage/#keep-previews-files-apart) for previews.
+Pier's databases do this for you. Previews get a database called `preview`, so trying out a migration never touches production's data. For files, [add a bucket](/docs/storage/#keep-previews-files-apart) for previews.
 
 ## Who can see a preview
 

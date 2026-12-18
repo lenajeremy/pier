@@ -56,18 +56,11 @@ func (s *Store) ImportGitHub(ctx context.Context, p Project, repoID, installatio
 		return err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO projects(name,created_at,production_branch,repo,root_dir,preset,install_cmd,build_cmd,output_dir,always_build) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(name) DO NOTHING`, p.Name, time.Now().UnixMilli(), p.ProductionBranch, p.Repo, p.Build.Root, p.Build.Preset, p.Build.Install, p.Build.Command, p.Build.Output, p.Build.AlwaysBuild)
+	key, err := insertProject(ctx, tx, p)
 	if err != nil {
 		return err
 	}
-	var changed int
-	if err = tx.QueryRowContext(ctx, "SELECT changes()").Scan(&changed); err != nil {
-		return err
-	}
-	if changed == 0 {
-		return ErrExists
-	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO github_repos(project,repo_id,installation) VALUES(?,?,?)", p.Name, repoID, installation)
+	_, err = tx.ExecContext(ctx, "INSERT INTO github_repos(project,repo_id,installation) VALUES(?,?,?)", key, repoID, installation)
 	if err != nil {
 		return err
 	}
@@ -76,7 +69,7 @@ func (s *Store) ImportGitHub(ctx context.Context, p Project, repoID, installatio
 	if _, err = tx.ExecContext(ctx, "UPDATE github_repos SET installation=? WHERE repo_id=?", installation, repoID); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO github_jobs(project,delivery,branch,sha,pr,state) VALUES(?,?,?,?,0,'queued')`, p.Name, importDelivery, p.ProductionBranch, sha)
+	_, err = tx.ExecContext(ctx, `INSERT INTO github_jobs(project,delivery,branch,sha,pr,state) VALUES(?,?,?,?,0,'queued')`, key, importDelivery, p.ProductionBranch, sha)
 	if err != nil {
 		return err
 	}

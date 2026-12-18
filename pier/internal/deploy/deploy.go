@@ -151,7 +151,11 @@ type Source struct {
 // Deploy builds a pushed commit and, if the build works, points the branch's
 // address (or production's) at it. The project is created on its first push.
 func (d *Deployer) Deploy(ctx context.Context, project, branch, commit string, out io.Writer) error {
-	if err := d.Store.EnsureProject(ctx, project); err != nil {
+	if _, err := d.Store.Project(ctx, project); errors.Is(err, store.ErrNotFound) {
+		if project, err = d.Store.EnsureProject(ctx, project); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
 	target := store.TargetPreview
@@ -292,7 +296,7 @@ func (d *Deployer) run(ctx context.Context, project string, src Source, out io.W
 	dep = store.Deployment{
 		ID: names.NewID(), Project: project, Branch: src.Branch, Commit: src.Commit,
 		Message: src.Message, Status: store.Building, CreatedAt: start, Target: src.Target, Source: src.Kind,
-		SentBy: src.SentBy,
+		SentBy: src.SentBy, Label: p.Name,
 	}
 	for range 5 { // six hex characters can collide, rarely
 		if taken, err := d.Store.IDTaken(ctx, dep.ID); err == nil && !taken {
@@ -359,7 +363,7 @@ func (d *Deployer) run(ctx context.Context, project string, src Source, out io.W
 	if len(varNames) > 0 {
 		say(out, "build", "with %s for %s: %s", plural(len(varNames), "variable"), src.Target, strings.Join(varNames, ", "))
 	}
-	env, networks, dbNote, err := d.withDatabase(ctx, project, src.Target, env)
+	env, access, dbNote, err := d.withDatabase(ctx, project, src.Target, env)
 	if err != nil {
 		dep.Status, dep.Error, dep.BuildMS = store.Failed, "the project's database: "+err.Error(), time.Since(start).Milliseconds()
 		if ferr := d.Store.FinishDeployment(context.WithoutCancel(ctx), dep); ferr != nil {
@@ -399,7 +403,7 @@ func (d *Deployer) run(ctx context.Context, project string, src Source, out io.W
 			}
 		}
 	}
-	res, err := d.build(buildCtx, dep, src, p.Build, p.Runtime, env, networks, out)
+	res, err := d.build(buildCtx, dep, src, p.Build, p.Runtime, env, access, out)
 	elapsed := time.Since(start)
 	dep.BuildMS = elapsed.Milliseconds()
 	dep.Framework, dep.Files, dep.Bytes, dep.Plan = res.label, res.files, res.bytes, res.plan
@@ -441,11 +445,11 @@ func (d *Deployer) run(ctx context.Context, project string, src Source, out io.W
 		}
 	}
 	if host := d.addressFor(ctx, project, src); host != "" && !held {
-		alias := store.Alias{Project: project, Branch: src.Branch, DeploymentID: dep.ID, Kind: store.KindBranch, Host: host}
+		alias := store.Alias{Project: project, Branch: src.Branch, DeploymentID: dep.ID, Kind: store.KindBranch}
 		if src.Target == store.TargetProduction {
 			alias.Kind = store.KindProduction
 		}
-		if err := d.Store.SetAlias(ctx, alias); err != nil {
+		if _, err := d.Store.PointAddress(ctx, alias, d.Domain); err != nil {
 			return err
 		}
 	}
@@ -457,7 +461,7 @@ func (d *Deployer) run(ctx context.Context, project string, src Source, out io.W
 	} else if host := d.addressFor(ctx, project, src); host != "" {
 		say(out, "alias", "%s", d.URL(host))
 	}
-	say(out, "alias", "%s", d.URL(names.Deployment(project, dep.ID, d.Domain)))
+	say(out, "alias", "%s", d.URL(dep.Host(d.Domain)))
 	say(out, "pier", "%s ready in %s", src.Target, seconds(time.Since(start)))
 	// Only now that the new deployment serves is the one it replaced stopped.
 	d.StopSupersededLater(project)
@@ -472,7 +476,7 @@ type result struct {
 	plan   string
 }
 
-func (d *Deployer) build(ctx context.Context, dep store.Deployment, src Source, settings store.Build, runtime store.Runtime, env, networks []string, out io.Writer) (result, error) {
+func (d *Deployer) build(ctx context.Context, dep store.Deployment, src Source, settings store.Build, runtime store.Runtime, env []string, access apphost.Access, out io.Writer) (result, error) {
 	var res result
 	if err := os.MkdirAll(d.Tmp, 0o755); err != nil {
 		return res, err
@@ -546,7 +550,7 @@ func (d *Deployer) build(ctx context.Context, dep store.Deployment, src Source, 
 			HealthOff:  runtime.HealthOff,
 			MemoryMB:   runtime.MemoryMB,
 			CPUs:       runtime.CPUs,
-			Networks:   networks,
+			Access:     access,
 		}
 		if plan.Runtime == "dockerfile" && runtime.StartCommand != "" {
 			opts.StartCommand = runtime.StartCommand
@@ -732,10 +736,10 @@ func (d *Deployer) pointProduction(ctx context.Context, dep store.Deployment) er
 			return fmt.Errorf("%w: %v", ErrNotRunning, err)
 		}
 	}
-	return d.Store.SetAlias(ctx, store.Alias{
-		Host: d.ProductionHost(ctx, dep.Project), Project: dep.Project, Kind: store.KindProduction,
-		Branch: dep.Branch, DeploymentID: dep.ID,
-	})
+	_, err := d.Store.PointAddress(ctx, store.Alias{
+		Project: dep.Project, Kind: store.KindProduction, Branch: dep.Branch, DeploymentID: dep.ID,
+	}, d.Domain)
+	return err
 }
 
 // ProductionHost is a project's production address under the base domain:
@@ -748,6 +752,11 @@ func (d *Deployer) ProductionHost(ctx context.Context, project string) string {
 	return names.Production(label, d.Domain)
 }
 
+// BranchHost is the address that follows a branch of a project.
+func (d *Deployer) BranchHost(ctx context.Context, project, branch string) string {
+	return names.Branch(d.Store.ProjectName(ctx, project), branch, d.Domain)
+}
+
 // addressFor is the address a source moves when it builds: production's,
 // a pushed branch's, or none for a preview uploaded by pier deploy, which
 // only gets its own permanent address.
@@ -756,7 +765,7 @@ func (d *Deployer) addressFor(ctx context.Context, project string, src Source) s
 	case src.Target == store.TargetProduction:
 		return d.ProductionHost(ctx, project)
 	case src.Kind == store.SourceGit || src.Kind == store.SourceGitHub:
-		return names.Branch(project, src.Branch, d.Domain)
+		return d.BranchHost(ctx, project, src.Branch)
 	}
 	return ""
 }
@@ -791,7 +800,7 @@ func (d *Deployer) Routes(ctx context.Context) ([]router.Route, error) {
 	probed := false
 	var own []router.Route
 	for _, dep := range ready {
-		r := router.Route{DeploymentID: dep.ID, Host: names.Deployment(dep.Project, dep.ID, d.Domain)}
+		r := router.Route{DeploymentID: dep.ID, Host: dep.Host(d.Domain)}
 		if dep.Runtime != "" {
 			if !probed {
 				endpoints, probed = d.endpoints(ctx), true

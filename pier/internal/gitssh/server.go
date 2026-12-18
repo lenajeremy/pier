@@ -29,10 +29,14 @@ type Server struct {
 	HostKeyPath    string                      // created on first start
 	AuthorizedKeys string                      // one public key per line, re-read on every login
 	Repo           func(project string) string // a project's bare repository
-	Hook           string                      // the post-receive hook script, installed on every push
-	Env            []string                    // extra environment for git (the hook reads it)
-	Log            *slog.Logger
-	ShellMessage   string // shown when someone opens a plain SSH session
+	// Project finds the key a project is filed under from the name in a git
+	// remote, which may be one it had before it was renamed. push is false
+	// for a fetch, which never makes a project. Nil takes the name as it is.
+	Project      func(ctx context.Context, name string, push bool) (string, error)
+	Hook         string   // the post-receive hook script, installed on every push
+	Env          []string // extra environment for git (the hook reads it)
+	Log          *slog.Logger
+	ShellMessage string // shown when someone opens a plain SSH session
 }
 
 // Serve accepts connections until ctx is cancelled.
@@ -184,20 +188,30 @@ func ParseCommand(command string) (verb, project string, err error) {
 }
 
 func (s *Server) exec(ch ssh.Channel, command, protocol string, perms *ssh.Permissions) int {
-	verb, project, err := ParseCommand(command)
+	verb, name, err := ParseCommand(command)
 	if err != nil {
 		fmt.Fprintf(ch.Stderr(), "pier: %s\n", err)
 		return 1
+	}
+	project := name
+	if s.Project != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		project, err = s.Project(ctx, name, verb == "git-receive-pack")
+		cancel()
+		if err != nil {
+			fmt.Fprintf(ch.Stderr(), "pier: %s\n", err)
+			return 1
+		}
 	}
 	repo := s.Repo(project)
 	if verb == "git-receive-pack" {
 		if err := s.ensureRepo(repo); err != nil {
 			s.Log.Error("create repo", "project", project, "err", err)
-			fmt.Fprintf(ch.Stderr(), "pier: couldn't create the repository for %s\n", project)
+			fmt.Fprintf(ch.Stderr(), "pier: couldn't create the repository for %s\n", name)
 			return 1
 		}
 	} else if _, err := os.Stat(repo); err != nil {
-		fmt.Fprintf(ch.Stderr(), "pier: there's no project called %s yet; push to create it\n", project)
+		fmt.Fprintf(ch.Stderr(), "pier: there's no project called %s yet; push to create it\n", name)
 		return 1
 	}
 

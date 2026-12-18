@@ -27,11 +27,16 @@ type Row struct {
 	Status     string `json:"status"`
 }
 
-// Rows builds the board from the aliases and each branch's latest deployment.
+// Rows builds the board from the projects, the aliases and each branch's
+// latest deployment.
 // An address keeps its status while a newer build is running, except that the
 // row says "building" so you can see the push landed. A branch that has
 // never built successfully still gets a row, so a first push shows up at once.
-func Rows(aliases []store.Alias, latest []store.Deployment, domain, productionBranch string) []Row {
+func Rows(projects []store.Project, aliases []store.Alias, latest []store.Deployment, domain, productionBranch string) []Row {
+	called := map[string]store.Project{}
+	for _, p := range projects {
+		called[p.Key] = p
+	}
 	type key struct{ project, branch string }
 	newest := map[key]store.Deployment{}
 	for _, d := range latest {
@@ -48,7 +53,7 @@ func Rows(aliases []store.Alias, latest []store.Deployment, domain, productionBr
 	}
 
 	for _, a := range aliases {
-		r := Row{Address: a.Host, Project: a.Project, Kind: a.Kind, Deployment: a.DeploymentID, Branch: a.Branch, Status: Preview}
+		r := Row{Address: a.Host, Project: called[a.Project].Name, Kind: a.Kind, Deployment: a.DeploymentID, Branch: a.Branch, Status: Preview}
 		if a.Kind == store.KindProduction {
 			r.Status = Live
 		}
@@ -63,9 +68,10 @@ func Rows(aliases []store.Alias, latest []store.Deployment, domain, productionBr
 		if d.Status == store.Ready {
 			continue
 		}
-		kind, host := store.KindBranch, names.Branch(d.Project, d.Branch, domain)
+		p := called[d.Project]
+		kind, host := store.KindBranch, names.Branch(p.Name, d.Branch, domain)
 		if d.Branch == productionBranch {
-			kind, host = store.KindProduction, names.Production(d.Project, domain)
+			kind, host = store.KindProduction, names.Production(p.Label(), domain)
 		}
 		if seen[host] {
 			continue
@@ -74,7 +80,7 @@ func Rows(aliases []store.Alias, latest []store.Deployment, domain, productionBr
 		if d.Status == store.Failed {
 			status = Failed
 		}
-		add(Row{Address: host, Project: d.Project, Kind: kind, Deployment: d.ID, Branch: d.Branch, Status: status})
+		add(Row{Address: host, Project: p.Name, Kind: kind, Deployment: d.ID, Branch: d.Branch, Status: status})
 	}
 
 	// Production first within each project, then branches by address.
